@@ -1813,11 +1813,788 @@ class MovementsCompanion extends UpdateCompanion<Movement> {
   }
 }
 
+class $InvestmentsTable extends Investments
+    with TableInfo<$InvestmentsTable, Investment> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $InvestmentsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    clientDefault: () => _uuid.v4(),
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime, int> createdAt =
+      GeneratedColumn<int>(
+        'created_at',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+        clientDefault: () => DateTime.now().millisecondsSinceEpoch,
+      ).withConverter<DateTime>($InvestmentsTable.$convertercreatedAt);
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime, int> updatedAt =
+      GeneratedColumn<int>(
+        'updated_at',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+        clientDefault: () => DateTime.now().millisecondsSinceEpoch,
+      ).withConverter<DateTime>($InvestmentsTable.$converterupdatedAt);
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime?, int> deletedAt =
+      GeneratedColumn<int>(
+        'deleted_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      ).withConverter<DateTime?>($InvestmentsTable.$converterdeletedAtn);
+  static const VerificationMeta _syncedMeta = const VerificationMeta('synced');
+  @override
+  late final GeneratedColumn<bool> synced = GeneratedColumn<bool>(
+    'synced',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("synced" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _accountIdMeta = const VerificationMeta(
+    'accountId',
+  );
+  @override
+  late final GeneratedColumn<String> accountId = GeneratedColumn<String>(
+    'account_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'UNIQUE REFERENCES accounts (id)',
+    ),
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<InvestmentType, String> type =
+      GeneratedColumn<String>(
+        'type',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<InvestmentType>($InvestmentsTable.$convertertype);
+  static const VerificationMeta _counterpartyMeta = const VerificationMeta(
+    'counterparty',
+  );
+  @override
+  late final GeneratedColumn<String> counterparty = GeneratedColumn<String>(
+    'counterparty',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _rateBpMeta = const VerificationMeta('rateBp');
+  @override
+  late final GeneratedColumn<int> rateBp = GeneratedColumn<int>(
+    'rate_bp',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime, String> startOn =
+      GeneratedColumn<String>(
+        'start_on',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<DateTime>($InvestmentsTable.$converterstartOn);
+  static const VerificationMeta _termMonthsMeta = const VerificationMeta(
+    'termMonths',
+  );
+  @override
+  late final GeneratedColumn<int> termMonths = GeneratedColumn<int>(
+    'term_months',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<Payout?, String> payout =
+      GeneratedColumn<String>(
+        'payout',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<Payout?>($InvestmentsTable.$converterpayoutn);
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime?, String> closedOn =
+      GeneratedColumn<String>(
+        'closed_on',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<DateTime?>($InvestmentsTable.$converterclosedOnn);
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    synced,
+    accountId,
+    type,
+    counterparty,
+    rateBp,
+    startOn,
+    termMonths,
+    payout,
+    closedOn,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'investments';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Investment> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('synced')) {
+      context.handle(
+        _syncedMeta,
+        synced.isAcceptableOrUnknown(data['synced']!, _syncedMeta),
+      );
+    }
+    if (data.containsKey('account_id')) {
+      context.handle(
+        _accountIdMeta,
+        accountId.isAcceptableOrUnknown(data['account_id']!, _accountIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_accountIdMeta);
+    }
+    if (data.containsKey('counterparty')) {
+      context.handle(
+        _counterpartyMeta,
+        counterparty.isAcceptableOrUnknown(
+          data['counterparty']!,
+          _counterpartyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('rate_bp')) {
+      context.handle(
+        _rateBpMeta,
+        rateBp.isAcceptableOrUnknown(data['rate_bp']!, _rateBpMeta),
+      );
+    }
+    if (data.containsKey('term_months')) {
+      context.handle(
+        _termMonthsMeta,
+        termMonths.isAcceptableOrUnknown(data['term_months']!, _termMonthsMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Investment map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Investment(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      createdAt: $InvestmentsTable.$convertercreatedAt.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}created_at'],
+        )!,
+      ),
+      updatedAt: $InvestmentsTable.$converterupdatedAt.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}updated_at'],
+        )!,
+      ),
+      deletedAt: $InvestmentsTable.$converterdeletedAtn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}deleted_at'],
+        ),
+      ),
+      synced: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}synced'],
+      )!,
+      accountId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}account_id'],
+      )!,
+      type: $InvestmentsTable.$convertertype.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}type'],
+        )!,
+      ),
+      counterparty: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}counterparty'],
+      )!,
+      rateBp: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}rate_bp'],
+      ),
+      startOn: $InvestmentsTable.$converterstartOn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}start_on'],
+        )!,
+      ),
+      termMonths: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}term_months'],
+      ),
+      payout: $InvestmentsTable.$converterpayoutn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}payout'],
+        ),
+      ),
+      closedOn: $InvestmentsTable.$converterclosedOnn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}closed_on'],
+        ),
+      ),
+    );
+  }
+
+  @override
+  $InvestmentsTable createAlias(String alias) {
+    return $InvestmentsTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<DateTime, int> $convertercreatedAt = const EpochMillis();
+  static TypeConverter<DateTime, int> $converterupdatedAt = const EpochMillis();
+  static TypeConverter<DateTime, int> $converterdeletedAt = const EpochMillis();
+  static TypeConverter<DateTime?, int?> $converterdeletedAtn =
+      NullAwareTypeConverter.wrap($converterdeletedAt);
+  static JsonTypeConverter2<InvestmentType, String, String> $convertertype =
+      const EnumNameConverter<InvestmentType>(InvestmentType.values);
+  static TypeConverter<DateTime, String> $converterstartOn =
+      const CalendarDay();
+  static JsonTypeConverter2<Payout, String, String> $converterpayout =
+      const EnumNameConverter<Payout>(Payout.values);
+  static JsonTypeConverter2<Payout?, String?, String?> $converterpayoutn =
+      JsonTypeConverter2.asNullable($converterpayout);
+  static TypeConverter<DateTime, String> $converterclosedOn =
+      const CalendarDay();
+  static TypeConverter<DateTime?, String?> $converterclosedOnn =
+      NullAwareTypeConverter.wrap($converterclosedOn);
+}
+
+class Investment extends DataClass implements Insertable<Investment> {
+  final String id;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? deletedAt;
+  final bool synced;
+  final String accountId;
+  final InvestmentType type;
+
+  /// Banco, entidad o persona.
+  final String counterparty;
+
+  /// Tasa efectiva anual en centésimas de punto (12,5 % → 1250).
+  final int? rateBp;
+  final DateTime startOn;
+  final int? termMonths;
+  final Payout? payout;
+  final DateTime? closedOn;
+  const Investment({
+    required this.id,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+    required this.synced,
+    required this.accountId,
+    required this.type,
+    required this.counterparty,
+    this.rateBp,
+    required this.startOn,
+    this.termMonths,
+    this.payout,
+    this.closedOn,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    {
+      map['created_at'] = Variable<int>(
+        $InvestmentsTable.$convertercreatedAt.toSql(createdAt),
+      );
+    }
+    {
+      map['updated_at'] = Variable<int>(
+        $InvestmentsTable.$converterupdatedAt.toSql(updatedAt),
+      );
+    }
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<int>(
+        $InvestmentsTable.$converterdeletedAtn.toSql(deletedAt),
+      );
+    }
+    map['synced'] = Variable<bool>(synced);
+    map['account_id'] = Variable<String>(accountId);
+    {
+      map['type'] = Variable<String>(
+        $InvestmentsTable.$convertertype.toSql(type),
+      );
+    }
+    map['counterparty'] = Variable<String>(counterparty);
+    if (!nullToAbsent || rateBp != null) {
+      map['rate_bp'] = Variable<int>(rateBp);
+    }
+    {
+      map['start_on'] = Variable<String>(
+        $InvestmentsTable.$converterstartOn.toSql(startOn),
+      );
+    }
+    if (!nullToAbsent || termMonths != null) {
+      map['term_months'] = Variable<int>(termMonths);
+    }
+    if (!nullToAbsent || payout != null) {
+      map['payout'] = Variable<String>(
+        $InvestmentsTable.$converterpayoutn.toSql(payout),
+      );
+    }
+    if (!nullToAbsent || closedOn != null) {
+      map['closed_on'] = Variable<String>(
+        $InvestmentsTable.$converterclosedOnn.toSql(closedOn),
+      );
+    }
+    return map;
+  }
+
+  InvestmentsCompanion toCompanion(bool nullToAbsent) {
+    return InvestmentsCompanion(
+      id: Value(id),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      synced: Value(synced),
+      accountId: Value(accountId),
+      type: Value(type),
+      counterparty: Value(counterparty),
+      rateBp: rateBp == null && nullToAbsent
+          ? const Value.absent()
+          : Value(rateBp),
+      startOn: Value(startOn),
+      termMonths: termMonths == null && nullToAbsent
+          ? const Value.absent()
+          : Value(termMonths),
+      payout: payout == null && nullToAbsent
+          ? const Value.absent()
+          : Value(payout),
+      closedOn: closedOn == null && nullToAbsent
+          ? const Value.absent()
+          : Value(closedOn),
+    );
+  }
+
+  factory Investment.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Investment(
+      id: serializer.fromJson<String>(json['id']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      synced: serializer.fromJson<bool>(json['synced']),
+      accountId: serializer.fromJson<String>(json['accountId']),
+      type: $InvestmentsTable.$convertertype.fromJson(
+        serializer.fromJson<String>(json['type']),
+      ),
+      counterparty: serializer.fromJson<String>(json['counterparty']),
+      rateBp: serializer.fromJson<int?>(json['rateBp']),
+      startOn: serializer.fromJson<DateTime>(json['startOn']),
+      termMonths: serializer.fromJson<int?>(json['termMonths']),
+      payout: $InvestmentsTable.$converterpayoutn.fromJson(
+        serializer.fromJson<String?>(json['payout']),
+      ),
+      closedOn: serializer.fromJson<DateTime?>(json['closedOn']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'synced': serializer.toJson<bool>(synced),
+      'accountId': serializer.toJson<String>(accountId),
+      'type': serializer.toJson<String>(
+        $InvestmentsTable.$convertertype.toJson(type),
+      ),
+      'counterparty': serializer.toJson<String>(counterparty),
+      'rateBp': serializer.toJson<int?>(rateBp),
+      'startOn': serializer.toJson<DateTime>(startOn),
+      'termMonths': serializer.toJson<int?>(termMonths),
+      'payout': serializer.toJson<String?>(
+        $InvestmentsTable.$converterpayoutn.toJson(payout),
+      ),
+      'closedOn': serializer.toJson<DateTime?>(closedOn),
+    };
+  }
+
+  Investment copyWith({
+    String? id,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
+    bool? synced,
+    String? accountId,
+    InvestmentType? type,
+    String? counterparty,
+    Value<int?> rateBp = const Value.absent(),
+    DateTime? startOn,
+    Value<int?> termMonths = const Value.absent(),
+    Value<Payout?> payout = const Value.absent(),
+    Value<DateTime?> closedOn = const Value.absent(),
+  }) => Investment(
+    id: id ?? this.id,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    synced: synced ?? this.synced,
+    accountId: accountId ?? this.accountId,
+    type: type ?? this.type,
+    counterparty: counterparty ?? this.counterparty,
+    rateBp: rateBp.present ? rateBp.value : this.rateBp,
+    startOn: startOn ?? this.startOn,
+    termMonths: termMonths.present ? termMonths.value : this.termMonths,
+    payout: payout.present ? payout.value : this.payout,
+    closedOn: closedOn.present ? closedOn.value : this.closedOn,
+  );
+  Investment copyWithCompanion(InvestmentsCompanion data) {
+    return Investment(
+      id: data.id.present ? data.id.value : this.id,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      synced: data.synced.present ? data.synced.value : this.synced,
+      accountId: data.accountId.present ? data.accountId.value : this.accountId,
+      type: data.type.present ? data.type.value : this.type,
+      counterparty: data.counterparty.present
+          ? data.counterparty.value
+          : this.counterparty,
+      rateBp: data.rateBp.present ? data.rateBp.value : this.rateBp,
+      startOn: data.startOn.present ? data.startOn.value : this.startOn,
+      termMonths: data.termMonths.present
+          ? data.termMonths.value
+          : this.termMonths,
+      payout: data.payout.present ? data.payout.value : this.payout,
+      closedOn: data.closedOn.present ? data.closedOn.value : this.closedOn,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Investment(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('synced: $synced, ')
+          ..write('accountId: $accountId, ')
+          ..write('type: $type, ')
+          ..write('counterparty: $counterparty, ')
+          ..write('rateBp: $rateBp, ')
+          ..write('startOn: $startOn, ')
+          ..write('termMonths: $termMonths, ')
+          ..write('payout: $payout, ')
+          ..write('closedOn: $closedOn')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    synced,
+    accountId,
+    type,
+    counterparty,
+    rateBp,
+    startOn,
+    termMonths,
+    payout,
+    closedOn,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Investment &&
+          other.id == this.id &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt &&
+          other.synced == this.synced &&
+          other.accountId == this.accountId &&
+          other.type == this.type &&
+          other.counterparty == this.counterparty &&
+          other.rateBp == this.rateBp &&
+          other.startOn == this.startOn &&
+          other.termMonths == this.termMonths &&
+          other.payout == this.payout &&
+          other.closedOn == this.closedOn);
+}
+
+class InvestmentsCompanion extends UpdateCompanion<Investment> {
+  final Value<String> id;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> deletedAt;
+  final Value<bool> synced;
+  final Value<String> accountId;
+  final Value<InvestmentType> type;
+  final Value<String> counterparty;
+  final Value<int?> rateBp;
+  final Value<DateTime> startOn;
+  final Value<int?> termMonths;
+  final Value<Payout?> payout;
+  final Value<DateTime?> closedOn;
+  final Value<int> rowid;
+  const InvestmentsCompanion({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.synced = const Value.absent(),
+    this.accountId = const Value.absent(),
+    this.type = const Value.absent(),
+    this.counterparty = const Value.absent(),
+    this.rateBp = const Value.absent(),
+    this.startOn = const Value.absent(),
+    this.termMonths = const Value.absent(),
+    this.payout = const Value.absent(),
+    this.closedOn = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  InvestmentsCompanion.insert({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.synced = const Value.absent(),
+    required String accountId,
+    required InvestmentType type,
+    this.counterparty = const Value.absent(),
+    this.rateBp = const Value.absent(),
+    required DateTime startOn,
+    this.termMonths = const Value.absent(),
+    this.payout = const Value.absent(),
+    this.closedOn = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : accountId = Value(accountId),
+       type = Value(type),
+       startOn = Value(startOn);
+  static Insertable<Investment> custom({
+    Expression<String>? id,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<int>? deletedAt,
+    Expression<bool>? synced,
+    Expression<String>? accountId,
+    Expression<String>? type,
+    Expression<String>? counterparty,
+    Expression<int>? rateBp,
+    Expression<String>? startOn,
+    Expression<int>? termMonths,
+    Expression<String>? payout,
+    Expression<String>? closedOn,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (synced != null) 'synced': synced,
+      if (accountId != null) 'account_id': accountId,
+      if (type != null) 'type': type,
+      if (counterparty != null) 'counterparty': counterparty,
+      if (rateBp != null) 'rate_bp': rateBp,
+      if (startOn != null) 'start_on': startOn,
+      if (termMonths != null) 'term_months': termMonths,
+      if (payout != null) 'payout': payout,
+      if (closedOn != null) 'closed_on': closedOn,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  InvestmentsCompanion copyWith({
+    Value<String>? id,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? deletedAt,
+    Value<bool>? synced,
+    Value<String>? accountId,
+    Value<InvestmentType>? type,
+    Value<String>? counterparty,
+    Value<int?>? rateBp,
+    Value<DateTime>? startOn,
+    Value<int?>? termMonths,
+    Value<Payout?>? payout,
+    Value<DateTime?>? closedOn,
+    Value<int>? rowid,
+  }) {
+    return InvestmentsCompanion(
+      id: id ?? this.id,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      synced: synced ?? this.synced,
+      accountId: accountId ?? this.accountId,
+      type: type ?? this.type,
+      counterparty: counterparty ?? this.counterparty,
+      rateBp: rateBp ?? this.rateBp,
+      startOn: startOn ?? this.startOn,
+      termMonths: termMonths ?? this.termMonths,
+      payout: payout ?? this.payout,
+      closedOn: closedOn ?? this.closedOn,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(
+        $InvestmentsTable.$convertercreatedAt.toSql(createdAt.value),
+      );
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(
+        $InvestmentsTable.$converterupdatedAt.toSql(updatedAt.value),
+      );
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<int>(
+        $InvestmentsTable.$converterdeletedAtn.toSql(deletedAt.value),
+      );
+    }
+    if (synced.present) {
+      map['synced'] = Variable<bool>(synced.value);
+    }
+    if (accountId.present) {
+      map['account_id'] = Variable<String>(accountId.value);
+    }
+    if (type.present) {
+      map['type'] = Variable<String>(
+        $InvestmentsTable.$convertertype.toSql(type.value),
+      );
+    }
+    if (counterparty.present) {
+      map['counterparty'] = Variable<String>(counterparty.value);
+    }
+    if (rateBp.present) {
+      map['rate_bp'] = Variable<int>(rateBp.value);
+    }
+    if (startOn.present) {
+      map['start_on'] = Variable<String>(
+        $InvestmentsTable.$converterstartOn.toSql(startOn.value),
+      );
+    }
+    if (termMonths.present) {
+      map['term_months'] = Variable<int>(termMonths.value);
+    }
+    if (payout.present) {
+      map['payout'] = Variable<String>(
+        $InvestmentsTable.$converterpayoutn.toSql(payout.value),
+      );
+    }
+    if (closedOn.present) {
+      map['closed_on'] = Variable<String>(
+        $InvestmentsTable.$converterclosedOnn.toSql(closedOn.value),
+      );
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('InvestmentsCompanion(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('synced: $synced, ')
+          ..write('accountId: $accountId, ')
+          ..write('type: $type, ')
+          ..write('counterparty: $counterparty, ')
+          ..write('rateBp: $rateBp, ')
+          ..write('startOn: $startOn, ')
+          ..write('termMonths: $termMonths, ')
+          ..write('payout: $payout, ')
+          ..write('closedOn: $closedOn, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   late final $AccountsTable accounts = $AccountsTable(this);
   late final $CategoriesTable categories = $CategoriesTable(this);
   late final $MovementsTable movements = $MovementsTable(this);
+  late final $InvestmentsTable investments = $InvestmentsTable(this);
   late final Index movementsOccurredOn = Index(
     'movements_occurred_on',
     'CREATE INDEX movements_occurred_on ON movements (occurred_on)',
@@ -1830,6 +2607,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     accounts,
     categories,
     movements,
+    investments,
     movementsOccurredOn,
   ];
 }

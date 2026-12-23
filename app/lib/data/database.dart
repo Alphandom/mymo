@@ -11,6 +11,13 @@ enum MovementType { expense, income, transfer }
 
 enum CategoryKind { expense, income }
 
+enum InvestmentType { cdt, highYield, fund, loan }
+
+enum Payout { atMaturity, monthly }
+
+/// Categoría fija para intereses y rendimientos.
+const returnsCategoryId = 'rendimientos';
+
 /// Instantes en milisegundos UTC: ordenables y sin zona horaria.
 class EpochMillis extends TypeConverter<DateTime, int> {
   const EpochMillis();
@@ -92,6 +99,24 @@ class Movements extends Table with SyncColumns {
   TextColumn get occurredOn => text().map(const CalendarDay())();
 }
 
+/// Ficha de una inversión o préstamo. El dinero vive en una cuenta propia
+/// ([accountId]): abrirla es una transferencia y los intereses son ingresos.
+@DataClassName('Investment')
+class Investments extends Table with SyncColumns {
+  TextColumn get accountId => text().references(Accounts, #id).unique()();
+  TextColumn get type => textEnum<InvestmentType>()();
+
+  /// Banco, entidad o persona.
+  TextColumn get counterparty => text().withDefault(const Constant(''))();
+
+  /// Tasa efectiva anual en centésimas de punto (12,5 % → 1250).
+  IntColumn get rateBp => integer().nullable()();
+  TextColumn get startOn => text().map(const CalendarDay())();
+  IntColumn get termMonths => integer().nullable()();
+  TextColumn get payout => textEnum<Payout>().nullable()();
+  TextColumn get closedOn => text().map(const CalendarDay()).nullable()();
+}
+
 class MovementView {
   const MovementView(
     this.movement,
@@ -107,24 +132,49 @@ class MovementView {
 }
 
 class AccountBalance {
-  const AccountBalance(this.account, this.balanceCents);
+  const AccountBalance(
+    this.account,
+    this.balanceCents, {
+    this.returnsCents = 0,
+    this.investment,
+  });
 
   final Account account;
   final int balanceCents;
+
+  /// Ingresos menos gastos registrados en la cuenta: en una inversión, sus
+  /// rendimientos.
+  final int returnsCents;
+  final Investment? investment;
+
+  bool get isInvestment => investment != null;
+  bool get isOpen => investment?.closedOn == null;
+
+  /// Lo que se aportó: el saldo sin los rendimientos.
+  int get principalCents => balanceCents - returnsCents;
 }
 
-@DriftDatabase(tables: [Accounts, Categories, Movements])
+@DriftDatabase(tables: [Accounts, Categories, Movements, Investments])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  /// Cada cambio de tablas sube [schemaVersion] y agrega su paso en
+  /// onUpgrade, para que la base del celular se transforme sin perder datos.
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
       await _seed();
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(investments);
+        await _seedReturnsCategory();
+      }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
@@ -156,7 +206,17 @@ class AppDatabase extends _$AppDatabase {
           CategoriesCompanion.insert(name: name, kind: CategoryKind.income),
       ]);
     });
+    await _seedReturnsCategory();
   }
+
+  Future<void> _seedReturnsCategory() => into(categories).insert(
+    CategoriesCompanion.insert(
+      id: const Value(returnsCategoryId),
+      name: 'Rendimientos',
+      kind: CategoryKind.income,
+    ),
+    mode: InsertMode.insertOrIgnore,
+  );
 
   // --- Movimientos ---
 
@@ -222,7 +282,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Movimientos del mes de [month], o todos si es null; recientes primero.
-  Selectable<MovementView> movementViews([DateTime? month]) {
+  Selectable<MovementView> movementViews({DateTime? month, String? accountId}) {
     final from = alias(accounts, 'from_account');
     final to = alias(accounts, 'to_account');
     final query =
@@ -239,6 +299,12 @@ class AppDatabase extends _$AppDatabase {
             OrderingTerm.desc(movements.occurredOn),
             OrderingTerm.desc(movements.createdAt),
           ]);
+    if (accountId != null) {
+      query.where(
+        movements.accountId.equals(accountId) |
+            movements.toAccountId.equals(accountId),
+      );
+    }
     if (month != null) {
       const day = CalendarDay();
       query.where(
@@ -273,26 +339,47 @@ class AppDatabase extends _$AppDatabase {
 
   // --- Cuentas ---
 
-  Selectable<AccountBalance> accountBalances() =>
-      customSelect(
-        '''
-    SELECT a.*, a.initial_cents + COALESCE((
-      SELECT SUM(CASE
-        WHEN m.type = 'income' OR m.to_account_id = a.id THEN m.cop_cents
-        ELSE -m.cop_cents END)
-      FROM movements m
-      WHERE m.deleted_at IS NULL
-        AND (m.account_id = a.id OR m.to_account_id = a.id)
-    ), 0) AS balance
-    FROM accounts a
-    WHERE a.deleted_at IS NULL
-    ORDER BY a.created_at, a.name
-    ''',
-        readsFrom: {accounts, movements},
-      ).map(
-        (row) =>
-            AccountBalance(accounts.map(row.data), row.read<int>('balance')),
-      );
+  Selectable<AccountBalance> accountBalances() {
+    // Columnas de la ficha con prefijo "i.", para leerlas aparte de la cuenta.
+    final investmentColumns = [
+      for (final c in investments.$columns) 'i."${c.name}" AS "i.${c.name}"',
+    ].join(', ');
+    return customSelect(
+      '''
+      SELECT a.*, $investmentColumns,
+        a.initial_cents + COALESCE((
+          SELECT SUM(CASE
+            WHEN m.type = 'income' OR m.to_account_id = a.id THEN m.cop_cents
+            ELSE -m.cop_cents END)
+          FROM movements m
+          WHERE m.deleted_at IS NULL
+            AND (m.account_id = a.id OR m.to_account_id = a.id)
+        ), 0) AS balance,
+        COALESCE((
+          SELECT SUM(CASE m.type
+            WHEN 'income' THEN m.cop_cents
+            WHEN 'expense' THEN -m.cop_cents
+            ELSE 0 END)
+          FROM movements m
+          WHERE m.deleted_at IS NULL AND m.account_id = a.id
+        ), 0) AS returns
+      FROM accounts a
+      LEFT JOIN investments i ON i.account_id = a.id AND i.deleted_at IS NULL
+      WHERE a.deleted_at IS NULL
+      ORDER BY a.created_at, a.name
+      ''',
+      readsFrom: {accounts, movements, investments},
+    ).map(
+      (row) => AccountBalance(
+        accounts.map(row.data),
+        row.read<int>('balance'),
+        returnsCents: row.read<int>('returns'),
+        investment: row.data['i.id'] == null
+            ? null
+            : investments.map(row.data, tablePrefix: 'i'),
+      ),
+    );
+  }
 
   Future<void> saveAccount({
     String? id,
@@ -376,6 +463,126 @@ class AppDatabase extends _$AppDatabase {
       ),
     );
   }
+
+  // --- Inversiones y préstamos ---
+
+  /// Crea la inversión con su cuenta, o la edita si llega [accountId].
+  ///
+  /// Al crearla, [amountCents] sale de [fromAccountId] como transferencia; si
+  /// [fromAccountId] es null, se toma como dinero que ya estaba invertido.
+  Future<String> saveInvestment({
+    String? accountId,
+    required String name,
+    required InvestmentType type,
+    String counterparty = '',
+    int? rateBp,
+    required DateTime startOn,
+    int? termMonths,
+    Payout? payout,
+    int amountCents = 0,
+    String? fromAccountId,
+  }) => transaction(() async {
+    if (name.trim().isEmpty) throw ArgumentError('Escribe un nombre');
+    if (rateBp != null && (rateBp < 0 || rateBp > 100000)) {
+      throw ArgumentError('La tasa está fuera de rango');
+    }
+    if (termMonths != null && (termMonths < 1 || termMonths > 600)) {
+      throw ArgumentError('El plazo debe estar entre 1 y 600 meses');
+    }
+    if (type == InvestmentType.cdt && (rateBp == null || termMonths == null)) {
+      throw ArgumentError('Un CDT necesita tasa y plazo');
+    }
+    final hasTerm = type == InvestmentType.cdt || type == InvestmentType.loan;
+    final terms = InvestmentsCompanion(
+      type: Value(type),
+      counterparty: Value(counterparty.trim()),
+      rateBp: Value(type == InvestmentType.fund ? null : rateBp),
+      startOn: Value(startOn),
+      termMonths: Value(hasTerm ? termMonths : null),
+      payout: Value(hasTerm ? payout ?? Payout.atMaturity : null),
+    );
+
+    if (accountId != null) {
+      final now = DateTime.now();
+      await (update(accounts)..where((a) => a.id.equals(accountId))).write(
+        AccountsCompanion(
+          name: Value(name.trim()),
+          updatedAt: Value(now),
+          synced: const Value(false),
+        ),
+      );
+      await (update(
+        investments,
+      )..where((i) => i.accountId.equals(accountId))).write(
+        terms.copyWith(updatedAt: Value(now), synced: const Value(false)),
+      );
+      return accountId;
+    }
+
+    if (amountCents <= 0) {
+      throw ArgumentError('El monto debe ser mayor que cero');
+    }
+    final account = await into(accounts).insertReturning(
+      AccountsCompanion.insert(
+        name: name.trim(),
+        initialCents: Value(fromAccountId == null ? amountCents : 0),
+      ),
+    );
+    await into(investments)
+        .insert(terms.copyWith(accountId: Value(account.id)));
+    if (fromAccountId != null) {
+      await saveMovement(
+        type: MovementType.transfer,
+        amountCents: amountCents,
+        currency: Currency.cop,
+        rateCents: 100,
+        accountId: fromAccountId,
+        toAccountId: account.id,
+        occurredOn: startOn,
+        note: 'Apertura',
+      );
+    }
+    return account.id;
+  });
+
+  /// Registra intereses o rendimientos (positivo) o una pérdida (negativo).
+  Future<void> recordReturn(
+    String accountId,
+    int cents,
+    DateTime day, {
+    String note = '',
+  }) async {
+    if (cents == 0) return;
+    await saveMovement(
+      type: cents > 0 ? MovementType.income : MovementType.expense,
+      amountCents: cents.abs(),
+      currency: Currency.cop,
+      rateCents: 100,
+      accountId: accountId,
+      categoryId: cents > 0 ? returnsCategoryId : null,
+      note: note.isEmpty && cents < 0 ? 'Pérdida de valor' : note,
+      occurredOn: day,
+    );
+  }
+
+  /// Cierra la inversión solo si su saldo es cero; devuelve si la cerró.
+  Future<bool> closeInvestment(String accountId, DateTime day) =>
+      transaction(() async {
+        final balance = (await accountBalances().get()).firstWhere(
+          (b) => b.account.id == accountId,
+        );
+        if (balance.balanceCents != 0) return false;
+        await (update(
+          investments,
+        )..where((i) => i.accountId.equals(accountId))).write(
+          InvestmentsCompanion(
+            closedOn: Value(day),
+            updatedAt: Value(DateTime.now()),
+            synced: const Value(false),
+          ),
+        );
+        return true;
+      });
 
   /// Copia íntegra de la base en [path], que no debe existir.
   Future<void> backupTo(String path) =>

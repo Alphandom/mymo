@@ -7,10 +7,23 @@ import '../money.dart';
 
 /// Crea un movimiento, o edita [movement] si se pasa.
 class MovementForm extends StatefulWidget {
-  const MovementForm({super.key, required this.db, this.movement});
+  const MovementForm({
+    super.key,
+    required this.db,
+    this.movement,
+    this.initialType,
+    this.initialAccountId,
+    this.initialToAccountId,
+  });
 
   final AppDatabase db;
   final Movement? movement;
+
+  /// Valores de partida para un movimiento nuevo, como retirar de una
+  /// inversión.
+  final MovementType? initialType;
+  final String? initialAccountId;
+  final String? initialToAccountId;
 
   @override
   State<MovementForm> createState() => _MovementFormState();
@@ -46,6 +59,10 @@ class _MovementFormState extends State<MovementForm> {
       _amount.text = formatNumber(movement.amountCents);
       _rate.text = formatNumber(movement.rateCents);
       _note.text = movement.note;
+    } else {
+      _type = widget.initialType ?? _type;
+      _accountId = widget.initialAccountId;
+      _toAccountId = widget.initialToAccountId;
     }
     _load();
   }
@@ -71,10 +88,20 @@ class _MovementFormState extends State<MovementForm> {
       );
     }
     if (!mounted) return;
+    // Las inversiones cerradas no se ofrecen, salvo la que ya está elegida.
     setState(() {
-      _accounts = [for (final b in balances) b.account];
+      _accounts = [
+        for (final b in balances)
+          if (b.isOpen ||
+              b.account.id == _accountId ||
+              b.account.id == _toAccountId)
+            b.account,
+      ];
       _categories = categories;
-      _accountId ??= _accounts!.firstOrNull?.id;
+      _accountId ??= _accounts!
+          .where((a) => a.id != _toAccountId)
+          .firstOrNull
+          ?.id;
     });
   }
 
@@ -173,7 +200,10 @@ class _MovementFormState extends State<MovementForm> {
     const gap = SizedBox(height: 16);
     final accountItems = [
       for (final a in accounts)
-        DropdownMenuItem(value: a.id, child: Text(a.name)),
+        DropdownMenuItem(
+          value: a.id,
+          child: Text(a.name, overflow: TextOverflow.ellipsis),
+        ),
     ];
 
     return Form(
@@ -256,6 +286,7 @@ class _MovementFormState extends State<MovementForm> {
           ],
           gap,
           DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue: _accountId,
             decoration: InputDecoration(
               labelText: isTransfer ? 'Desde' : 'Cuenta',
@@ -268,6 +299,7 @@ class _MovementFormState extends State<MovementForm> {
           gap,
           if (isTransfer)
             DropdownButtonFormField<String>(
+              isExpanded: true,
               key: const Key('toAccount'),
               initialValue: _toAccountId,
               decoration: const InputDecoration(
@@ -284,6 +316,7 @@ class _MovementFormState extends State<MovementForm> {
             )
           else
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               // La clave reinicia el campo al cambiar entre gasto e ingreso.
               key: ValueKey(_type),
               initialValue: _categoryId,
@@ -295,7 +328,10 @@ class _MovementFormState extends State<MovementForm> {
                 const DropdownMenuItem(child: Text('Sin categoría')),
                 for (final c in _categories)
                   if (c.kind.name == _type.name)
-                    DropdownMenuItem(value: c.id, child: Text(c.name)),
+                    DropdownMenuItem(
+                      value: c.id,
+                      child: Text(c.name, overflow: TextOverflow.ellipsis),
+                    ),
               ],
               onChanged: (id) => setState(() => _categoryId = id),
             ),

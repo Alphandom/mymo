@@ -1,0 +1,6 @@
+-- Esquema de la versión 1 (lo que tiene hoy el celular). No editar.
+CREATE TABLE "accounts" ("id" TEXT NOT NULL, "created_at" INTEGER NOT NULL, "updated_at" INTEGER NOT NULL, "deleted_at" INTEGER NULL, "synced" INTEGER NOT NULL DEFAULT 0 CHECK ("synced" IN (0, 1)), "name" TEXT NOT NULL, "initial_cents" INTEGER NOT NULL DEFAULT 0, PRIMARY KEY ("id"));
+CREATE TABLE "categories" ("id" TEXT NOT NULL, "created_at" INTEGER NOT NULL, "updated_at" INTEGER NOT NULL, "deleted_at" INTEGER NULL, "synced" INTEGER NOT NULL DEFAULT 0 CHECK ("synced" IN (0, 1)), "name" TEXT NOT NULL, "kind" TEXT NOT NULL, PRIMARY KEY ("id"));
+CREATE TABLE "movements" ("id" TEXT NOT NULL, "created_at" INTEGER NOT NULL, "updated_at" INTEGER NOT NULL, "deleted_at" INTEGER NULL, "synced" INTEGER NOT NULL DEFAULT 0 CHECK ("synced" IN (0, 1)), "type" TEXT NOT NULL, "amount_cents" INTEGER NOT NULL, "currency" TEXT NOT NULL, "rate_cents" INTEGER NOT NULL, "cop_cents" INTEGER NOT NULL, "account_id" TEXT NOT NULL REFERENCES accounts (id), "to_account_id" TEXT NULL REFERENCES accounts (id), "category_id" TEXT NULL REFERENCES categories (id), "note" TEXT NOT NULL DEFAULT '', "occurred_on" TEXT NOT NULL, PRIMARY KEY ("id"));
+CREATE INDEX movements_occurred_on ON movements (occurred_on);
+PRAGMA user_version = 1;
