@@ -1,0 +1,144 @@
+import 'package:drift/drift.dart' show DatabaseConnection;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mymo/data/database.dart';
+import 'package:mymo/main.dart';
+
+void main() {
+  late AppDatabase db;
+
+  setUp(() async {
+    await initializeDateFormatting('es_CO');
+    Intl.defaultLocale = 'es_CO';
+    db = AppDatabase(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: true,
+      ),
+    );
+  });
+  tearDown(() => db.close());
+
+  Future<void> start(WidgetTester tester) async {
+    // Pantalla angosta, como la de un celular pequeño.
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MymoApp(db: db));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openForm(WidgetTester tester) async {
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> choose(WidgetTester tester, Finder field, String option) async {
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(option).last);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> save(WidgetTester tester) async {
+    await tester.scrollUntilVisible(
+      find.text('Guardar'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('registra un gasto en COP, lo borra y lo deshace', (
+    tester,
+  ) async {
+    await start(tester);
+    expect(find.text('Sin movimientos este mes'), findsOneWidget);
+
+    await openForm(tester);
+    await tester.enterText(find.byKey(const Key('amount')), '25.000');
+    await tester.pump();
+    expect(find.text(r'= $ 25.000 COP'), findsOneWidget);
+    await save(tester);
+
+    expect(find.text(r'-$ 25.000'), findsNWidgets(2)); // saldo y movimiento
+
+    await tester.drag(find.byType(Dismissible), const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Sin movimientos este mes'), findsOneWidget);
+
+    await tester.tap(find.text('Deshacer'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dismissible), findsOneWidget);
+  });
+
+  testWidgets('un gasto en USD pide tasa y la sugiere la próxima vez', (
+    tester,
+  ) async {
+    await start(tester);
+    await openForm(tester);
+    await tester.enterText(find.byKey(const Key('amount')), '12.99');
+    await choose(tester, find.byKey(const Key('currency')), 'USD');
+    await save(tester);
+    expect(find.text('Valor no válido'), findsOneWidget); // falta la tasa
+
+    await tester.enterText(find.byKey(const Key('rate')), '4.000');
+    await save(tester);
+    expect(find.text(r'US$ 12,99'), findsOneWidget);
+    expect(find.text(r'-$ 51.960'), findsNWidgets(2));
+
+    await openForm(tester);
+    await choose(tester, find.byKey(const Key('currency')), 'USD');
+    expect(find.widgetWithText(TextFormField, '4.000'), findsOneWidget);
+  });
+
+  testWidgets('una transferencia exige otra cuenta y no cuenta como gasto', (
+    tester,
+  ) async {
+    await start(tester);
+    await openForm(tester);
+    await tester.tap(find.text('Transferencia'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('amount')), '10000');
+    await save(tester);
+    expect(find.text('Elige la cuenta destino'), findsOneWidget);
+
+    final from = (await db.accountBalances().get()).first.account.name;
+    final to = from == 'Banco' ? 'Efectivo' : 'Banco';
+    await choose(tester, find.byKey(const Key('toAccount')), to);
+    await save(tester);
+    expect(find.text('$from → $to'), findsOneWidget);
+    expect(find.text(r'$ 0'), findsNWidgets(3)); // saldo, ingresos y gastos
+  });
+
+  testWidgets('cuentas y categorías se pueden crear', (tester) async {
+    await start(tester);
+    await tester.tap(find.byTooltip('Cuentas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Nueva cuenta'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Tarjeta');
+    await tester.enterText(find.byType(TextFormField).last, '-150.000');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tarjeta'), findsOneWidget);
+    expect(find.text(r'-$ 150.000'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Categorías'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Nueva categoría').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Mascotas');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mascotas'), findsOneWidget);
+  });
+}

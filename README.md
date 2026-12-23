@@ -1,0 +1,26 @@
+# mymo
+
+App personal de finanzas para Android, hecha en Flutter. Funciona sin
+internet: cada movimiento se guarda en SQLite en el celular.
+
+## Qué hace hoy
+
+- Registra gastos, ingresos y transferencias entre cuentas.
+- Montos en COP, USD o EUR; cada movimiento guarda la tasa del día y su valor
+  en COP.
+- Resumen mensual, saldo por cuenta y categorías propias.
+- Exporta a CSV y comparte un respaldo completo de la base.
+
+## Estructura
+
+```
+app/    App Flutter (Android). Ver app/README.md para compilar.
+```
+
+## Hoja de ruta
+
+1. Inversiones y préstamos: CDT, cuentas de alto rendimiento, fondos y
+   préstamos a personas, con tasa EA y plazo.
+2. Usuarios y sincronización con Supabase.
+3. Grupos de gastos compartidos, al estilo Tricount, y deudas entre personas.
+4. Resumen anual de gastos, al estilo Wrapped.

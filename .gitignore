@@ -1,0 +1,6 @@
+.DS_Store
+
+# Clave de firma de Android: nunca al repositorio.
+*.jks
+*.keystore
+key.properties
