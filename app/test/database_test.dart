@@ -117,7 +117,9 @@ void main() {
     ]) {
       await add(MovementType.expense, 100, on: day);
     }
-    final december = await db.movementViews(DateTime(2026, 12, 15)).get();
+    final december = await db
+        .movementViews(month: DateTime(2026, 12, 15))
+        .get();
     expect(december.map((v) => v.movement.occurredOn), [
       DateTime(2026, 12, 31),
       DateTime(2026, 12, 1),

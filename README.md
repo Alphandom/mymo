@@ -10,6 +10,9 @@ internet: cada movimiento se guarda en SQLite en el celular.
   en COP.
 - Resumen mensual, saldo por cuenta y categorías propias.
 - Exporta a CSV y comparte un respaldo completo de la base.
+- Inversiones y préstamos: CDT, cuentas de alto rendimiento, fondos y dinero
+  prestado a personas, con tasa EA (o mensual), plazo, vencimiento e intereses
+  estimados.
 
 ## Estructura
 
@@ -19,8 +22,7 @@ app/    App Flutter (Android). Ver app/README.md para compilar.
 
 ## Hoja de ruta
 
-1. Inversiones y préstamos: CDT, cuentas de alto rendimiento, fondos y
-   préstamos a personas, con tasa EA y plazo.
+1. ~~Inversiones y préstamos~~ (versión 0.2.0).
 2. Usuarios y sincronización con Supabase.
 3. Grupos de gastos compartidos, al estilo Tricount, y deudas entre personas.
 4. Resumen anual de gastos, al estilo Wrapped.

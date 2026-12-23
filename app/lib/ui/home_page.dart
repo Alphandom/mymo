@@ -10,6 +10,7 @@ import '../data/database.dart';
 import '../money.dart';
 import 'accounts_page.dart';
 import 'categories_page.dart';
+import 'investments.dart';
 import 'movement_form.dart';
 
 String _capitalize(String text) =>
@@ -49,7 +50,7 @@ class _HomePageState extends State<HomePage> {
 
   void _setMonth(DateTime date) {
     _month = DateTime(date.year, date.month);
-    _movements = db.movementViews(_month).watch();
+    _movements = db.movementViews(month: _month).watch();
   }
 
   void _moveMonth(int delta) =>
@@ -109,6 +110,11 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('mymo'),
         actions: [
+          IconButton(
+            tooltip: 'Inversiones y préstamos',
+            icon: const Icon(Icons.savings_outlined),
+            onPressed: () => _open(InvestmentsPage(db: db)),
+          ),
           IconButton(
             tooltip: 'Cuentas',
             icon: const Icon(Icons.account_balance_wallet_outlined),
@@ -203,17 +209,28 @@ class _HomePageState extends State<HomePage> {
             Text('Saldo total', style: styles.labelMedium),
             StreamBuilder(
               stream: _balances,
-              builder: (_, snapshot) => FittedBox(
-                child: Text(
-                  formatMoney(
-                    (snapshot.data ?? const []).fold(
-                      0,
-                      (sum, b) => sum + b.balanceCents,
+              builder: (_, snapshot) {
+                final balances = snapshot.data ?? const <AccountBalance>[];
+                int sum(Iterable<AccountBalance> list) =>
+                    list.fold(0, (total, b) => total + b.balanceCents);
+                final invested = sum(balances.where((b) => b.isInvestment));
+                return Column(
+                  children: [
+                    FittedBox(
+                      child: Text(
+                        formatMoney(sum(balances)),
+                        style: styles.headlineMedium,
+                      ),
                     ),
-                  ),
-                  style: styles.headlineMedium,
-                ),
-              ),
+                    if (invested != 0)
+                      Text(
+                        'Incluye ${formatMoney(invested)} '
+                        'en inversiones y préstamos',
+                        style: styles.bodySmall,
+                      ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 12),
             Row(

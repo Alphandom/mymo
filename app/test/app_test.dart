@@ -141,4 +141,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Mascotas'), findsOneWidget);
   });
+
+  testWidgets('abre un CDT, ve su vencimiento y registra intereses', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.byTooltip('Inversiones y préstamos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nueva'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('name')), 'CDT prueba');
+    await tester.enterText(find.byKey(const Key('amount')), '1.000.000');
+    await tester.enterText(find.byKey(const Key('rate')), '12');
+    await tester.pump();
+    expect(find.text('= 0,95 % mensual'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('term')),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(find.byKey(const Key('term')), '6');
+    await save(tester);
+
+    expect(find.text('CDT prueba'), findsOneWidget);
+    expect(find.textContaining('Vence el'), findsOneWidget);
+    expect(find.text(r'$ 1.000.000'), findsNWidgets(2)); // total y fila
+
+    await tester.tap(find.text('CDT prueba'));
+    await tester.pumpAndSettle();
+    expect(find.text('Intereses pactados (aprox.)'), findsOneWidget);
+    await tester.tap(find.text('Registrar intereses'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '50.000');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.text(r'$ 1.050.000'), findsOneWidget);
+
+    // En el inicio, el total no cambió por abrir el CDT: solo por el interés.
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text(r'$ 50.000'), findsWidgets);
+    expect(
+      find.text(r'Incluye $ 1.050.000 en inversiones y préstamos'),
+      findsOneWidget,
+    );
+  });
 }

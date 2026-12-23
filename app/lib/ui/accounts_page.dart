@@ -48,7 +48,9 @@ class _AccountsPageState extends State<AccountsPage> {
         padding: const EdgeInsets.only(bottom: 96),
         children: [
           for (final AccountBalance(:account, :balanceCents)
-              in snapshot.data ?? const <AccountBalance>[])
+              in (snapshot.data ?? const <AccountBalance>[]).where(
+                (b) => !b.isInvestment,
+              ))
             ListTile(
               title: Text(account.name),
               subtitle: Text(formatMoney(balanceCents)),
