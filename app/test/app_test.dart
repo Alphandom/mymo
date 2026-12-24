@@ -189,4 +189,67 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('crea Transporte › Moto › Gasolina, la usa y ve el total', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Categorías'));
+    await tester.pumpAndSettle();
+
+    Future<void> create(String name, {String? under}) async {
+      if (under == null) {
+        await tester.tap(find.byTooltip('Nueva categoría').first);
+      } else {
+        await tester.scrollUntilVisible(
+          find.byTooltip('Opciones de $under').first,
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.byTooltip('Opciones de $under').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Agregar subcategoría'));
+      }
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), name);
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+    }
+
+    await create('Transporte');
+    await create('Moto', under: 'Transporte');
+    await create('Gasolina', under: 'Moto');
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    await openForm(tester);
+    await tester.enterText(find.byKey(const Key('amount')), '20.000');
+    await tester.tap(find.byKey(const Key('category')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('categorySearch')), 'gaso');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Transporte › Moto › Gasolina'));
+    await tester.pumpAndSettle();
+    expect(find.text('Transporte › Moto › Gasolina'), findsOneWidget);
+    await save(tester);
+    expect(find.text('Transporte › Moto › Gasolina'), findsOneWidget);
+
+    await tester.tap(find.text('Gastos del mes'));
+    await tester.pumpAndSettle();
+    for (final name in ['Transporte', 'Moto', 'Gasolina']) {
+      expect(find.text(name), findsOneWidget);
+    }
+    expect(find.text(r'Total $ 20.000'), findsOneWidget);
+    expect(find.text(r'$ 20.000'), findsNWidgets(3)); // los 3 niveles
+
+    // La próxima vez aparece en Recientes.
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await openForm(tester);
+    await tester.tap(find.byKey(const Key('category')));
+    await tester.pumpAndSettle();
+    expect(find.text('Recientes'), findsOneWidget);
+  });
 }

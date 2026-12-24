@@ -73,6 +73,10 @@ class Accounts extends Table with SyncColumns {
 class Categories extends Table with SyncColumns {
   TextColumn get name => text().withLength(min: 1, max: 60)();
   TextColumn get kind => textEnum<CategoryKind>()();
+
+  /// Categoría madre; null en las de primer nivel. Las subcategorías heredan
+  /// el tipo (gasto o ingreso) de su madre.
+  TextColumn get parentId => text().nullable().references(Categories, #id)();
 }
 
 @DataClassName('Movement')
@@ -159,7 +163,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   /// Cada cambio de tablas sube [schemaVersion] y agrega su paso en
   /// onUpgrade, para que la base del celular se transforme sin perder datos.
@@ -174,6 +178,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 2) {
         await m.createTable(investments);
         await _seedReturnsCategory();
+      }
+      if (from < 3) {
+        await m.addColumn(categories, categories.parentId);
       }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
@@ -431,37 +438,98 @@ class AppDatabase extends _$AppDatabase {
     ..where((c) => c.deletedAt.isNull())
     ..orderBy([(c) => OrderingTerm.asc(c.name)]);
 
+  /// Todas las categorías, también las borradas: los movimientos viejos las
+  /// siguen nombrando.
+  Selectable<Category> allCategories() => select(categories);
+
+  /// Crea una categoría (subcategoría de [parentId] si se pasa) o renombra la
+  /// que tenga [id].
   Future<void> saveCategory({
     String? id,
     required String name,
     required CategoryKind kind,
+    String? parentId,
   }) async {
-    final row = CategoriesCompanion(
-      name: Value(name.trim()),
-      kind: Value(kind),
-    );
-    if (id == null) {
-      await into(categories).insert(row);
-    } else {
+    if (name.trim().isEmpty) throw ArgumentError('Escribe un nombre');
+    final now = DateTime.now();
+    if (id != null) {
       await (update(categories)..where((c) => c.id.equals(id))).write(
-        row.copyWith(
-          updatedAt: Value(DateTime.now()),
+        CategoriesCompanion(
+          name: Value(name.trim()),
+          updatedAt: Value(now),
           synced: const Value(false),
         ),
       );
+      return;
     }
-  }
-
-  /// Deja de ofrecer la categoría; los movimientos viejos la conservan.
-  Future<void> deleteCategory(String id) {
-    final now = DateTime.now();
-    return (update(categories)..where((c) => c.id.equals(id))).write(
-      CategoriesCompanion(
-        deletedAt: Value(now),
-        updatedAt: Value(now),
-        synced: const Value(false),
+    var effectiveKind = kind;
+    if (parentId != null) {
+      final parent = await (select(
+        categories,
+      )..where((c) => c.id.equals(parentId))).getSingle();
+      effectiveKind = parent.kind;
+    }
+    await into(categories).insert(
+      CategoriesCompanion.insert(
+        name: name.trim(),
+        kind: effectiveKind,
+        parentId: Value(parentId),
       ),
     );
+  }
+
+  /// Borra la categoría y todas sus subcategorías. Los movimientos viejos las
+  /// conservan.
+  Future<void> deleteCategory(String id) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return customUpdate(
+      '''
+      WITH RECURSIVE branch(id) AS (
+        SELECT ?1
+        UNION SELECT c.id FROM categories c JOIN branch ON c.parent_id = branch.id
+      )
+      UPDATE categories SET deleted_at = ?2, updated_at = ?2, synced = 0
+      WHERE id IN branch AND deleted_at IS NULL
+      ''',
+      variables: [Variable.withString(id), Variable.withInt(now)],
+      updates: {categories},
+      updateKind: UpdateKind.update,
+    );
+  }
+
+  /// Ids de las categorías usadas más recientemente, de la más nueva a la
+  /// más vieja.
+  Future<List<String>> recentCategoryIds({int limit = 8}) => customSelect(
+    '''
+    SELECT category_id FROM movements
+    WHERE deleted_at IS NULL AND category_id IS NOT NULL
+    GROUP BY category_id
+    ORDER BY MAX(occurred_on) DESC, MAX(created_at) DESC
+    LIMIT ?
+    ''',
+    variables: [Variable.withInt(limit)],
+    readsFrom: {movements},
+  ).map((r) => r.read<String>('category_id')).get();
+
+  /// Total en COP por categoría (null = sin categoría) de los movimientos de
+  /// [type] en el mes de [month].
+  Selectable<(String?, int)> categoryTotals(DateTime month, MovementType type) {
+    const day = CalendarDay();
+    return customSelect(
+      '''
+      SELECT category_id, SUM(cop_cents) AS total FROM movements
+      WHERE deleted_at IS NULL AND type = ? AND occurred_on BETWEEN ? AND ?
+      GROUP BY category_id
+      ''',
+      variables: [
+        Variable.withString(type.name),
+        Variable.withString(day.toSql(DateTime(month.year, month.month))),
+        Variable.withString(
+          day.toSql(DateTime(month.year, month.month + 1, 0)),
+        ),
+      ],
+      readsFrom: {movements},
+    ).map((r) => (r.readNullable<String>('category_id'), r.read<int>('total')));
   }
 
   // --- Inversiones y préstamos ---

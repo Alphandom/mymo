@@ -8,7 +8,9 @@ internet: cada movimiento se guarda en SQLite en el celular.
 - Registra gastos, ingresos y transferencias entre cuentas.
 - Montos en COP, USD o EUR; cada movimiento guarda la tasa del día y su valor
   en COP.
-- Resumen mensual, saldo por cuenta y categorías propias.
+- Resumen mensual, saldo por cuenta y categorías propias con subcategorías
+  sin límite de niveles (Transporte › Moto › Gasolina). El detalle del mes
+  suma cada subcategoría en su categoría madre.
 - Exporta a CSV y comparte un respaldo completo de la base.
 - Inversiones y préstamos: CDT, cuentas de alto rendimiento, fondos y dinero
   prestado a personas, con tasa EA (o mensual), plazo, vencimiento e intereses

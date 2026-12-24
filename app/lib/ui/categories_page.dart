@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/category_tree.dart';
 import '../data/database.dart';
+
+enum _Action { addChild, rename, delete }
 
 class CategoriesPage extends StatefulWidget {
   const CategoriesPage({super.key, required this.db});
@@ -12,58 +15,132 @@ class CategoriesPage extends StatefulWidget {
 }
 
 class _CategoriesPageState extends State<CategoriesPage> {
-  late final _categories = widget.db.activeCategories().watch();
+  late final _categories = widget.db.allCategories().watch();
 
-  Future<void> _edit(CategoryKind kind, [Category? category]) =>
-      showDialog<void>(
+  Future<void> _edit({
+    required CategoryKind kind,
+    Category? category,
+    Category? parent,
+  }) => showDialog<void>(
+    context: context,
+    builder: (_) => _CategoryDialog(
+      db: widget.db,
+      kind: kind,
+      category: category,
+      parent: parent,
+    ),
+  );
+
+  Future<void> _delete(Category category, CategoryTree tree) async {
+    final count = _descendants(category.id, tree);
+    if (count > 0) {
+      final confirmed = await showDialog<bool>(
         context: context,
-        builder: (_) =>
-            _CategoryDialog(db: widget.db, kind: kind, category: category),
+        builder: (context) => AlertDialog(
+          title: Text('¿Borrar "${category.name}"?'),
+          content: Text(
+            'También se borrarán sus $count subcategorías. '
+            'Los movimientos que ya las usan las conservan.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Borrar'),
+            ),
+          ],
+        ),
       );
+      if (confirmed != true) return;
+    }
+    await widget.db.deleteCategory(category.id);
+  }
+
+  int _descendants(String id, CategoryTree tree) =>
+      tree.children(id).fold(0, (sum, c) => sum + 1 + _descendants(c.id, tree));
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Categorías')),
     body: StreamBuilder(
       stream: _categories,
-      builder: (context, snapshot) => ListView(
-        children: [
-          for (final (kind, title) in const [
-            (CategoryKind.expense, 'Gastos'),
-            (CategoryKind.income, 'Ingresos'),
-          ]) ...[
-            ListTile(
-              title: Text(title, style: Theme.of(context).textTheme.titleLarge),
-              trailing: IconButton(
-                tooltip: 'Nueva categoría',
-                icon: const Icon(Icons.add),
-                onPressed: () => _edit(kind),
+      builder: (context, snapshot) {
+        final tree = CategoryTree(snapshot.data ?? const <Category>[]);
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 32),
+          children: [
+            for (final (kind, title) in const [
+              (CategoryKind.expense, 'Gastos'),
+              (CategoryKind.income, 'Ingresos'),
+            ]) ...[
+              ListTile(
+                title: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                trailing: IconButton(
+                  tooltip: 'Nueva categoría',
+                  icon: const Icon(Icons.add),
+                  onPressed: () => _edit(kind: kind),
+                ),
               ),
-            ),
-            for (final category in snapshot.data ?? const <Category>[])
-              if (category.kind == kind)
+              for (final (category, depth) in tree.flatten(kind))
                 ListTile(
+                  contentPadding: EdgeInsetsDirectional.only(
+                    start: 16.0 + 24 * depth,
+                    end: 4,
+                  ),
+                  leading: depth == 0
+                      ? null
+                      : const Icon(Icons.subdirectory_arrow_right, size: 18),
                   title: Text(category.name),
-                  onTap: () => _edit(kind, category),
-                  trailing: IconButton(
-                    tooltip: 'Borrar',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => widget.db.deleteCategory(category.id),
+                  onTap: () => _edit(kind: kind, category: category),
+                  trailing: PopupMenuButton<_Action>(
+                    tooltip: 'Opciones de ${category.name}',
+                    onSelected: (action) => switch (action) {
+                      _Action.addChild => _edit(kind: kind, parent: category),
+                      _Action.rename => _edit(kind: kind, category: category),
+                      _Action.delete => _delete(category, tree),
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: _Action.addChild,
+                        child: Text('Agregar subcategoría'),
+                      ),
+                      PopupMenuItem(
+                        value: _Action.rename,
+                        child: Text('Renombrar'),
+                      ),
+                      PopupMenuItem(
+                        value: _Action.delete,
+                        child: Text('Borrar'),
+                      ),
+                    ],
                   ),
                 ),
+            ],
           ],
-        ],
-      ),
+        );
+      },
     ),
   );
 }
 
 class _CategoryDialog extends StatefulWidget {
-  const _CategoryDialog({required this.db, required this.kind, this.category});
+  const _CategoryDialog({
+    required this.db,
+    required this.kind,
+    this.category,
+    this.parent,
+  });
 
   final AppDatabase db;
   final CategoryKind kind;
   final Category? category;
+  final Category? parent;
 
   @override
   State<_CategoryDialog> createState() => _CategoryDialogState();
@@ -85,6 +162,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
       id: widget.category?.id,
       name: _name.text,
       kind: widget.kind,
+      parentId: widget.parent?.id,
     );
     navigator.pop();
   }
@@ -92,7 +170,11 @@ class _CategoryDialogState extends State<_CategoryDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(
-      widget.category == null ? 'Nueva categoría' : 'Editar categoría',
+      widget.category != null
+          ? 'Renombrar categoría'
+          : widget.parent != null
+          ? 'Nueva subcategoría de ${widget.parent!.name}'
+          : 'Nueva categoría',
     ),
     content: TextField(
       controller: _name,

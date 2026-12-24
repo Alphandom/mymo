@@ -1,4 +1,5 @@
 import '../money.dart';
+import 'category_tree.dart';
 import 'database.dart';
 
 String _cell(String value) => value.contains(RegExp('[",\r\n]'))
@@ -11,7 +12,8 @@ const movementTypeNames = {
   MovementType.transfer: 'Transferencia',
 };
 
-String movementsToCsv(List<MovementView> views) {
+/// [tree] da la ruta completa de cada categoría ("Transporte › Moto").
+String movementsToCsv(List<MovementView> views, [CategoryTree? tree]) {
   final rows = [
     [
       'id',
@@ -38,7 +40,7 @@ String movementsToCsv(List<MovementView> views) {
         plainNumber(movement.copCents),
         account.name,
         toAccount?.name ?? '',
-        category?.name ?? '',
+        category == null ? '' : tree?.path(category.id) ?? category.name,
         movement.note,
       ],
   ];
