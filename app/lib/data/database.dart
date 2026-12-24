@@ -18,6 +18,15 @@ enum Payout { atMaturity, monthly }
 /// Categoría fija para intereses y rendimientos.
 const returnsCategoryId = 'rendimientos';
 
+/// Categorías fijas "Por asignar": reciben los movimientos de una categoría
+/// borrada hasta que se reasignen. No se ofrecen al registrar.
+const unassignedExpenseId = 'por-asignar-gasto';
+const unassignedIncomeId = 'por-asignar-ingreso';
+const unassignedIds = {unassignedExpenseId, unassignedIncomeId};
+
+String unassignedIdFor(CategoryKind kind) =>
+    kind == CategoryKind.income ? unassignedIncomeId : unassignedExpenseId;
+
 /// Instantes en milisegundos UTC: ordenables y sin zona horaria.
 class EpochMillis extends TypeConverter<DateTime, int> {
   const EpochMillis();
@@ -183,7 +192,12 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(categories, categories.parentId);
       }
     },
-    beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
+    beforeOpen: (_) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+      // Idempotente: asegura las categorías del sistema en bases de cualquier
+      // versión, sin depender de una migración.
+      await _seedSystemCategories();
+    },
   );
 
   Future<void> _seed() async {
@@ -214,6 +228,22 @@ class AppDatabase extends _$AppDatabase {
       ]);
     });
     await _seedReturnsCategory();
+  }
+
+  Future<void> _seedSystemCategories() async {
+    for (final (id, kind) in [
+      (unassignedExpenseId, CategoryKind.expense),
+      (unassignedIncomeId, CategoryKind.income),
+    ]) {
+      await into(categories).insert(
+        CategoriesCompanion.insert(
+          id: Value(id),
+          name: 'Por asignar',
+          kind: kind,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+    }
   }
 
   Future<void> _seedReturnsCategory() => into(categories).insert(
@@ -289,7 +319,11 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Movimientos del mes de [month], o todos si es null; recientes primero.
-  Selectable<MovementView> movementViews({DateTime? month, String? accountId}) {
+  Selectable<MovementView> movementViews({
+    DateTime? month,
+    String? accountId,
+    Set<String>? categoryIds,
+  }) {
     final from = alias(accounts, 'from_account');
     final to = alias(accounts, 'to_account');
     final query =
@@ -306,6 +340,9 @@ class AppDatabase extends _$AppDatabase {
             OrderingTerm.desc(movements.occurredOn),
             OrderingTerm.desc(movements.createdAt),
           ]);
+    if (categoryIds != null) {
+      query.where(movements.categoryId.isIn(categoryIds));
+    }
     if (accountId != null) {
       query.where(
         movements.accountId.equals(accountId) |
@@ -480,22 +517,73 @@ class AppDatabase extends _$AppDatabase {
 
   /// Borra la categoría y todas sus subcategorías. Los movimientos viejos las
   /// conservan.
-  Future<void> deleteCategory(String id) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    return customUpdate(
-      '''
-      WITH RECURSIVE branch(id) AS (
-        SELECT ?1
-        UNION SELECT c.id FROM categories c JOIN branch ON c.parent_id = branch.id
-      )
-      UPDATE categories SET deleted_at = ?2, updated_at = ?2, synced = 0
-      WHERE id IN branch AND deleted_at IS NULL
-      ''',
-      variables: [Variable.withString(id), Variable.withInt(now)],
-      updates: {categories},
-      updateKind: UpdateKind.update,
-    );
+  ///
+  /// Sus movimientos pasan a "Por asignar" para que se reasignen a mano.
+  /// Devuelve cuántos movimientos se movieron.
+  Future<int> deleteCategory(String id) {
+    if (unassignedIds.contains(id) || id == returnsCategoryId) {
+      throw ArgumentError('Esta categoría es del sistema');
+    }
+    return transaction(() async {
+      final category = await (select(
+        categories,
+      )..where((c) => c.id.equals(id))).getSingle();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final moved = await customUpdate(
+        '''
+        WITH RECURSIVE $_branch
+        UPDATE movements SET category_id = ?2, updated_at = ?3, synced = 0
+        WHERE category_id IN branch AND deleted_at IS NULL
+        ''',
+        variables: [
+          Variable.withString(id),
+          Variable.withString(unassignedIdFor(category.kind)),
+          Variable.withInt(now),
+        ],
+        updates: {movements},
+        updateKind: UpdateKind.update,
+      );
+      await customUpdate(
+        '''
+        WITH RECURSIVE $_branch
+        UPDATE categories SET deleted_at = ?2, updated_at = ?2, synced = 0
+        WHERE id IN branch AND deleted_at IS NULL
+        ''',
+        variables: [Variable.withString(id), Variable.withInt(now)],
+        updates: {categories},
+        updateKind: UpdateKind.update,
+      );
+      return moved;
+    });
   }
+
+  /// La categoría ?1 y todas sus descendientes, como tabla `branch`.
+  static const _branch = '''
+    branch(id) AS (
+      SELECT ?1
+      UNION SELECT c.id FROM categories c JOIN branch ON c.parent_id = branch.id
+    )''';
+
+  /// Movimientos activos en la categoría [id] o en sus descendientes.
+  Future<int> countMovementsInBranch(String id) => customSelect(
+    '''
+    WITH RECURSIVE $_branch
+    SELECT COUNT(*) AS n FROM movements
+    WHERE category_id IN branch AND deleted_at IS NULL
+    ''',
+    variables: [Variable.withString(id)],
+    readsFrom: {movements, categories},
+  ).map((r) => r.read<int>('n')).getSingle();
+
+  /// Asigna la categoría [categoryId] (o ninguna) a un movimiento.
+  Future<void> assignCategory(String movementId, String? categoryId) =>
+      (update(movements)..where((m) => m.id.equals(movementId))).write(
+        MovementsCompanion(
+          categoryId: Value(categoryId),
+          updatedAt: Value(DateTime.now()),
+          synced: const Value(false),
+        ),
+      );
 
   /// Ids de las categorías usadas más recientemente, de la más nueva a la
   /// más vieja.

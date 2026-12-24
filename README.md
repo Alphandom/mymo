@@ -11,6 +11,8 @@ internet: cada movimiento se guarda en SQLite en el celular.
 - Resumen mensual, saldo por cuenta y categorías propias con subcategorías
   sin límite de niveles (Transporte › Moto › Gasolina). El detalle del mes
   suma cada subcategoría en su categoría madre.
+- Al borrar una categoría con movimientos, estos pasan a "Por asignar" y el
+  inicio avisa para reasignarlos.
 - Exporta a CSV y comparte un respaldo completo de la base.
 - Inversiones y préstamos: CDT, cuentas de alto rendimiento, fondos y dinero
   prestado a personas, con tasa EA (o mensual), plazo, vencimiento e intereses

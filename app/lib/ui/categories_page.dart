@@ -32,15 +32,22 @@ class _CategoriesPageState extends State<CategoriesPage> {
   );
 
   Future<void> _delete(Category category, CategoryTree tree) async {
+    final messenger = ScaffoldMessenger.of(context);
     final count = _descendants(category.id, tree);
-    if (count > 0) {
+    final movements = await widget.db.countMovementsInBranch(category.id);
+    if (!mounted) return;
+    if (count > 0 || movements > 0) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text('¿Borrar "${category.name}"?'),
           content: Text(
-            'También se borrarán sus $count subcategorías. '
-            'Los movimientos que ya las usan las conservan.',
+            [
+              if (count > 0) 'También se borrarán sus $count subcategorías.',
+              if (movements > 0)
+                'Sus $movements movimientos pasarán a "Por asignar" para '
+                    'que los asignes a otra categoría.',
+            ].join('\n\n'),
           ),
           actions: [
             TextButton(
@@ -56,7 +63,19 @@ class _CategoriesPageState extends State<CategoriesPage> {
       );
       if (confirmed != true) return;
     }
-    await widget.db.deleteCategory(category.id);
+    final moved = await widget.db.deleteCategory(category.id);
+    if (moved > 0) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            moved == 1
+                ? '1 movimiento quedó por asignar. Lo verás en el inicio.'
+                : '$moved movimientos quedaron por asignar. '
+                      'Los verás en el inicio.',
+          ),
+        ),
+      );
+    }
   }
 
   int _descendants(String id, CategoryTree tree) =>

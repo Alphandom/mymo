@@ -13,6 +13,7 @@ import 'accounts_page.dart';
 import 'categories_page.dart';
 import 'category_breakdown.dart';
 import 'investments.dart';
+import 'unassigned_page.dart';
 import 'movement_form.dart';
 
 String _capitalize(String text) =>
@@ -44,6 +45,7 @@ class _HomePageState extends State<HomePage> {
   late Stream<List<MovementView>> _movements;
   late final _balances = db.accountBalances().watch();
   late final _categories = db.allCategories().watch();
+  late final _unassigned = db.movementViews(categoryIds: unassignedIds).watch();
 
   @override
   void initState() {
@@ -153,6 +155,7 @@ class _HomePageState extends State<HomePage> {
             children: [
               _monthBar(),
               _summary(views ?? const []),
+              _unassignedBanner(),
               Expanded(
                 child: views == null
                     ? const Center(child: CircularProgressIndicator())
@@ -172,6 +175,33 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+
+  /// Aviso de movimientos que quedaron sin categoría al borrar una.
+  Widget _unassignedBanner() => StreamBuilder(
+    stream: _unassigned,
+    builder: (context, snapshot) {
+      final count = snapshot.data?.length ?? 0;
+      if (count == 0) return const SizedBox.shrink();
+      final colors = Theme.of(context).colorScheme;
+      return Card(
+        color: colors.tertiaryContainer,
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        child: ListTile(
+          leading: Icon(
+            Icons.label_off_outlined,
+            color: colors.onTertiaryContainer,
+          ),
+          title: Text(
+            count == 1
+                ? '1 movimiento por asignar'
+                : '$count movimientos por asignar',
+          ),
+          subtitle: const Text('Su categoría se borró. Toca para asignarlos.'),
+          onTap: () => _open(UnassignedPage(db: db)),
+        ),
+      );
+    },
+  );
 
   Widget _monthBar() => Row(
     mainAxisAlignment: MainAxisAlignment.center,

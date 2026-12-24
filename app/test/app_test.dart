@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mymo/data/database.dart';
 import 'package:mymo/main.dart';
+import 'package:mymo/money.dart';
 
 void main() {
   late AppDatabase db;
@@ -251,5 +252,75 @@ void main() {
     await tester.tap(find.byKey(const Key('category')));
     await tester.pumpAndSettle();
     expect(find.text('Recientes'), findsOneWidget);
+  });
+
+  testWidgets('borra Repuestos con gastos y los reasigna desde el inicio', (
+    tester,
+  ) async {
+    await db.saveCategory(name: 'Moto', kind: CategoryKind.expense);
+    final moto = (await db.allCategories().get()).firstWhere(
+      (c) => c.name == 'Moto',
+    );
+    for (final name in ['Repuestos', 'Mantenimiento']) {
+      await db.saveCategory(
+        name: name,
+        kind: CategoryKind.expense,
+        parentId: moto.id,
+      );
+    }
+    final parts = (await db.allCategories().get()).firstWhere(
+      (c) => c.name == 'Repuestos',
+    );
+    final cash = (await db.accountBalances().get()).first.account;
+    await db.saveMovement(
+      type: MovementType.expense,
+      amountCents: 8000000,
+      currency: Currency.cop,
+      rateCents: 100,
+      accountId: cash.id,
+      categoryId: parts.id,
+      note: 'llanta',
+      occurredOn: DateTime.now(),
+    );
+
+    await start(tester);
+    expect(find.textContaining('por asignar'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Categorías'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byTooltip('Opciones de Repuestos').first,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byTooltip('Opciones de Repuestos').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Borrar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('pasarán a "Por asignar"'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Borrar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Repuestos'), findsNothing);
+    expect(find.text('Por asignar'), findsNothing); // no se ofrece
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('1 movimiento por asignar'), findsOneWidget);
+    expect(find.text('Por asignar'), findsOneWidget); // título del gasto
+
+    await tester.tap(find.text('1 movimiento por asignar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('llanta'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mantenimiento'));
+    await tester.pumpAndSettle();
+    expect(find.text('No queda nada por asignar'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('1 movimiento por asignar'), findsNothing);
+    expect(find.text('Moto › Mantenimiento'), findsOneWidget);
   });
 }

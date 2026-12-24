@@ -116,18 +116,74 @@ void main() {
       final fuel = await add('Gasolina', parent: moto);
       final car = await add('Carro', parent: transport);
       await spend(100, fuel, DateTime(2026, 12));
+      await spend(300, car, DateTime(2026, 12, 2));
 
-      await db.deleteCategory(moto);
+      // El gasto de Gasolina (nieta de Transporte) se mueve; el de Carro no.
+      expect(await db.deleteCategory(moto), 1);
       final active = {for (final c in await db.activeCategories().get()) c.id};
       expect(active.containsAll([transport, car]), true);
       expect(active.intersection({moto, fuel}), isEmpty);
 
-      // El movimiento viejo conserva su ruta completa.
-      final t = await tree();
-      final view = await db.movementViews().getSingle();
-      expect(t.path(view.category!.id), 'Transporte › Moto › Gasolina');
+      final byCategory = {
+        for (final v in await db.movementViews().get())
+          v.movement.amountCents: v.movement.categoryId,
+      };
+      expect(byCategory, {100: unassignedExpenseId, 300: car});
     },
   );
+
+  test('por asignar: se reasigna y deja de aparecer', () async {
+    final moto = await add('Moto');
+    final parts = await add('Repuestos', parent: moto);
+    final maintenance = await add('Mantenimiento', parent: moto);
+    await spend(80000, parts, DateTime(2026, 11, 5));
+    await spend(20000, parts, DateTime(2026, 11, 9));
+    expect(await db.countMovementsInBranch(moto), 2);
+
+    expect(await db.deleteCategory(parts), 2);
+    final pending = await db.movementViews(categoryIds: unassignedIds).get();
+    expect(pending, hasLength(2));
+    expect(pending.first.category?.name, 'Por asignar');
+
+    await db.assignCategory(pending.first.movement.id, maintenance);
+    await db.assignCategory(pending.last.movement.id, maintenance);
+    expect(await db.movementViews(categoryIds: unassignedIds).get(), isEmpty);
+
+    final november = await db
+        .categoryTotals(DateTime(2026, 11), MovementType.expense)
+        .get();
+    expect(november, [(maintenance, 100000)]);
+  });
+
+  test('un ingreso va a "Por asignar" de ingresos', () async {
+    await db.saveCategory(name: 'Freelance', kind: CategoryKind.income);
+    final freelance = (await db.allCategories().get()).firstWhere(
+      (c) => c.name == 'Freelance',
+    );
+    await db.saveMovement(
+      type: MovementType.income,
+      amountCents: 500,
+      currency: Currency.cop,
+      rateCents: 100,
+      accountId: cashId,
+      categoryId: freelance.id,
+      occurredOn: DateTime(2026, 12),
+    );
+    await db.deleteCategory(freelance.id);
+    expect(
+      (await db.movementViews().getSingle()).movement.categoryId,
+      unassignedIncomeId,
+    );
+  });
+
+  test('las categorías del sistema no se borran ni se ofrecen', () async {
+    expect(() => db.deleteCategory(unassignedExpenseId), throwsArgumentError);
+    expect(() => db.deleteCategory(returnsCategoryId), throwsArgumentError);
+    final offered = (await tree())
+        .flatten(CategoryKind.expense)
+        .map((e) => e.$1.id);
+    expect(offered, isNot(contains(unassignedExpenseId)));
+  });
 
   test('recientes: primero la última usada', () async {
     final a = await add('A');
@@ -184,6 +240,11 @@ void main() {
       (c) => c.id == 'c1',
     );
     expect(transport.parentId, isNull);
+    // Las categorías del sistema existen también en bases migradas.
+    expect(
+      (await old.allCategories().get()).map((c) => c.id),
+      containsAll(unassignedIds),
+    );
     expect(
       (await old.movementViews().getSingle()).category?.name,
       'Transporte',

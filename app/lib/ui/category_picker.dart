@@ -65,7 +65,9 @@ class _CategoryPickerState extends State<_CategoryPicker> {
       _recent = [
         for (final id in recent)
           if (tree.byId[id] case final c?
-              when c.kind == widget.kind && c.deletedAt == null)
+              when c.kind == widget.kind &&
+                  c.deletedAt == null &&
+                  !unassignedIds.contains(id))
             id,
       ].take(4).toList();
     });

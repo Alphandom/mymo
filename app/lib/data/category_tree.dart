@@ -50,7 +50,8 @@ class CategoryTree {
     final result = <(Category, int)>[];
     void visit(String? parentId, int depth) {
       for (final c in children(parentId)) {
-        if (c.kind != kind) continue;
+        // "Por asignar" solo la usa la app al borrar categorías.
+        if (c.kind != kind || unassignedIds.contains(c.id)) continue;
         result.add((c, depth));
         visit(c.id, depth + 1);
       }
