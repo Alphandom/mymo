@@ -1,9 +1,11 @@
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/category_tree.dart';
 import '../data/csv.dart';
 import '../data/database.dart';
 import '../money.dart';
+import 'category_picker.dart';
 
 /// Crea un movimiento, o edita [movement] si se pasa.
 class MovementForm extends StatefulWidget {
@@ -43,7 +45,7 @@ class _MovementFormState extends State<MovementForm> {
   String? _categoryId;
 
   List<Account>? _accounts;
-  List<Category> _categories = const [];
+  var _categories = CategoryTree(const []);
   var _saving = false;
 
   @override
@@ -78,15 +80,8 @@ class _MovementFormState extends State<MovementForm> {
   Future<void> _load() async {
     final db = widget.db;
     final balances = await db.accountBalances().get();
-    final categories = await db.activeCategories().get();
-    // Una categoría borrada sigue siendo válida en el movimiento que la usa.
-    if (_categoryId != null && !categories.any((c) => c.id == _categoryId)) {
-      categories.add(
-        await (db.select(
-          db.categories,
-        )..where((c) => c.id.equals(_categoryId!))).getSingle(),
-      );
-    }
+    // Incluye las borradas: un movimiento viejo puede seguir usando una.
+    final categories = CategoryTree(await db.allCategories().get());
     if (!mounted) return;
     // Las inversiones cerradas no se ofrecen, salvo la que ya está elegida.
     setState(() {
@@ -133,6 +128,26 @@ class _MovementFormState extends State<MovementForm> {
     final cents = parseCents(text ?? '');
     if (cents == null) return 'Valor no válido';
     return cents == 0 ? 'Debe ser mayor que cero' : null;
+  }
+
+  Future<void> _pickCategory() async {
+    final picked = await pickCategory(
+      context,
+      db: widget.db,
+      kind: _type == MovementType.income
+          ? CategoryKind.income
+          : CategoryKind.expense,
+      selectedId: _categoryId,
+    );
+    if (picked == null) return;
+    // Recarga el árbol por si se creó una categoría nueva entretanto.
+    final tree = CategoryTree(await widget.db.allCategories().get());
+    if (mounted) {
+      setState(() {
+        _categories = tree;
+        _categoryId = picked.id;
+      });
+    }
   }
 
   Future<void> _pickDay() async {
@@ -315,25 +330,23 @@ class _MovementFormState extends State<MovementForm> {
               onChanged: (id) => setState(() => _toAccountId = id),
             )
           else
-            DropdownButtonFormField<String?>(
-              isExpanded: true,
-              // La clave reinicia el campo al cambiar entre gasto e ingreso.
-              key: ValueKey(_type),
-              initialValue: _categoryId,
-              decoration: const InputDecoration(
-                labelText: 'Categoría',
-                border: OutlineInputBorder(),
+            InkWell(
+              key: const Key('category'),
+              borderRadius: BorderRadius.circular(4),
+              onTap: _pickCategory,
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Categoría',
+                  border: OutlineInputBorder(),
+                  suffixIcon: Icon(Icons.chevron_right),
+                ),
+                child: Text(
+                  _categoryId == null
+                      ? 'Sin categoría'
+                      : _categories.path(_categoryId!),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              items: [
-                const DropdownMenuItem(child: Text('Sin categoría')),
-                for (final c in _categories)
-                  if (c.kind.name == _type.name)
-                    DropdownMenuItem(
-                      value: c.id,
-                      child: Text(c.name, overflow: TextOverflow.ellipsis),
-                    ),
-              ],
-              onChanged: (id) => setState(() => _categoryId = id),
             ),
           gap,
           OutlinedButton.icon(

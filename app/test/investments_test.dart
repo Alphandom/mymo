@@ -180,7 +180,7 @@ void main() {
         .customSelect('PRAGMA user_version')
         .map((r) => r.read<int>('user_version'))
         .getSingle();
-    expect(version, 2);
+    expect(version, 3);
 
     // La tabla nueva funciona sobre la base migrada.
     await old.saveInvestment(

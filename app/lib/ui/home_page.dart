@@ -5,12 +5,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../data/category_tree.dart';
 import '../data/csv.dart';
 import '../data/database.dart';
 import '../money.dart';
 import 'accounts_page.dart';
 import 'categories_page.dart';
+import 'category_breakdown.dart';
 import 'investments.dart';
+import 'unassigned_page.dart';
 import 'movement_form.dart';
 
 String _capitalize(String text) =>
@@ -41,6 +44,8 @@ class _HomePageState extends State<HomePage> {
   late DateTime _month;
   late Stream<List<MovementView>> _movements;
   late final _balances = db.accountBalances().watch();
+  late final _categories = db.allCategories().watch();
+  late final _unassigned = db.movementViews(categoryIds: unassignedIds).watch();
 
   @override
   void initState() {
@@ -90,7 +95,10 @@ class _HomePageState extends State<HomePage> {
       if (action == _MenuAction.csv) {
         file = File('${dir.path}/mymo-$stamp.csv');
         await file.writeAsString(
-          movementsToCsv(await db.movementViews().get()),
+          movementsToCsv(
+            await db.movementViews().get(),
+            CategoryTree(await db.allCategories().get()),
+          ),
         );
       } else {
         file = File('${dir.path}/mymo-$stamp.sqlite');
@@ -147,12 +155,19 @@ class _HomePageState extends State<HomePage> {
             children: [
               _monthBar(),
               _summary(views ?? const []),
+              _unassignedBanner(),
               Expanded(
                 child: views == null
                     ? const Center(child: CircularProgressIndicator())
                     : views.isEmpty
                     ? const Center(child: Text('Sin movimientos este mes'))
-                    : _list(views),
+                    : StreamBuilder(
+                        stream: _categories,
+                        builder: (_, categories) => _list(
+                          views,
+                          CategoryTree(categories.data ?? const []),
+                        ),
+                      ),
               ),
             ],
           );
@@ -160,6 +175,33 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+
+  /// Aviso de movimientos que quedaron sin categoría al borrar una.
+  Widget _unassignedBanner() => StreamBuilder(
+    stream: _unassigned,
+    builder: (context, snapshot) {
+      final count = snapshot.data?.length ?? 0;
+      if (count == 0) return const SizedBox.shrink();
+      final colors = Theme.of(context).colorScheme;
+      return Card(
+        color: colors.tertiaryContainer,
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        child: ListTile(
+          leading: Icon(
+            Icons.label_off_outlined,
+            color: colors.onTertiaryContainer,
+          ),
+          title: Text(
+            count == 1
+                ? '1 movimiento por asignar'
+                : '$count movimientos por asignar',
+          ),
+          subtitle: const Text('Su categoría se borró. Toca para asignarlos.'),
+          onTap: () => _open(UnassignedPage(db: db)),
+        ),
+      );
+    },
+  );
 
   Widget _monthBar() => Row(
     mainAxisAlignment: MainAxisAlignment.center,
@@ -191,12 +233,26 @@ class _HomePageState extends State<HomePage> {
         .fold(0, (sum, v) => sum + v.movement.copCents);
     final styles = Theme.of(context).textTheme;
 
-    Widget figure(String label, int cents) => Expanded(
-      child: Column(
-        children: [
-          Text(label, style: styles.labelMedium),
-          FittedBox(child: Text(formatMoney(cents), style: styles.titleMedium)),
-        ],
+    // Tocar ingresos o gastos abre el detalle por categoría.
+    Widget figure(String label, MovementType type) => Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () =>
+            _open(CategoryBreakdownPage(db: db, month: _month, type: type)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              Text(label, style: styles.labelMedium),
+              FittedBox(
+                child: Text(
+                  formatMoney(total(type)),
+                  style: styles.titleMedium,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
 
@@ -235,9 +291,9 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 12),
             Row(
               children: [
-                figure('Ingresos del mes', total(MovementType.income)),
+                figure('Ingresos del mes', MovementType.income),
                 const SizedBox(width: 16),
-                figure('Gastos del mes', total(MovementType.expense)),
+                figure('Gastos del mes', MovementType.expense),
               ],
             ),
           ],
@@ -246,7 +302,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _list(List<MovementView> views) => ListView.builder(
+  Widget _list(List<MovementView> views, CategoryTree tree) => ListView.builder(
     // Espacio para que el botón flotante no tape el último movimiento.
     padding: const EdgeInsets.only(bottom: 96),
     itemCount: views.length,
@@ -264,13 +320,13 @@ class _HomePageState extends State<HomePage> {
                 style: Theme.of(context).textTheme.labelLarge,
               ),
             ),
-          _tile(views[i]),
+          _tile(views[i], tree),
         ],
       );
     },
   );
 
-  Widget _tile(MovementView view) {
+  Widget _tile(MovementView view, CategoryTree tree) {
     final MovementView(:movement, :account, :toAccount, :category) = view;
     final colors = Theme.of(context).colorScheme;
     final (icon, sign, color) = switch (movement.type) {
@@ -293,7 +349,13 @@ class _HomePageState extends State<HomePage> {
       onDismissed: (_) => _delete(movement),
       child: ListTile(
         leading: Icon(icon, color: color),
-        title: Text(category?.name ?? movementTypeNames[movement.type]!),
+        title: Text(
+          category == null
+              ? movementTypeNames[movement.type]!
+              : tree.path(category.id),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         subtitle: Text(
           movement.note.isEmpty ? accounts : '$accounts · ${movement.note}',
           maxLines: 1,

@@ -549,6 +549,20 @@ class $CategoriesTable extends Categories
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       ).withConverter<CategoryKind>($CategoriesTable.$converterkind);
+  static const VerificationMeta _parentIdMeta = const VerificationMeta(
+    'parentId',
+  );
+  @override
+  late final GeneratedColumn<String> parentId = GeneratedColumn<String>(
+    'parent_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES categories (id)',
+    ),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -558,6 +572,7 @@ class $CategoriesTable extends Categories
     synced,
     name,
     kind,
+    parentId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -587,6 +602,12 @@ class $CategoriesTable extends Categories
       );
     } else if (isInserting) {
       context.missing(_nameMeta);
+    }
+    if (data.containsKey('parent_id')) {
+      context.handle(
+        _parentIdMeta,
+        parentId.isAcceptableOrUnknown(data['parent_id']!, _parentIdMeta),
+      );
     }
     return context;
   }
@@ -633,6 +654,10 @@ class $CategoriesTable extends Categories
           data['${effectivePrefix}kind'],
         )!,
       ),
+      parentId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}parent_id'],
+      ),
     );
   }
 
@@ -658,6 +683,10 @@ class Category extends DataClass implements Insertable<Category> {
   final bool synced;
   final String name;
   final CategoryKind kind;
+
+  /// Categoría madre; null en las de primer nivel. Las subcategorías heredan
+  /// el tipo (gasto o ingreso) de su madre.
+  final String? parentId;
   const Category({
     required this.id,
     required this.createdAt,
@@ -666,6 +695,7 @@ class Category extends DataClass implements Insertable<Category> {
     required this.synced,
     required this.name,
     required this.kind,
+    this.parentId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -693,6 +723,9 @@ class Category extends DataClass implements Insertable<Category> {
         $CategoriesTable.$converterkind.toSql(kind),
       );
     }
+    if (!nullToAbsent || parentId != null) {
+      map['parent_id'] = Variable<String>(parentId);
+    }
     return map;
   }
 
@@ -707,6 +740,9 @@ class Category extends DataClass implements Insertable<Category> {
       synced: Value(synced),
       name: Value(name),
       kind: Value(kind),
+      parentId: parentId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(parentId),
     );
   }
 
@@ -725,6 +761,7 @@ class Category extends DataClass implements Insertable<Category> {
       kind: $CategoriesTable.$converterkind.fromJson(
         serializer.fromJson<String>(json['kind']),
       ),
+      parentId: serializer.fromJson<String?>(json['parentId']),
     );
   }
   @override
@@ -740,6 +777,7 @@ class Category extends DataClass implements Insertable<Category> {
       'kind': serializer.toJson<String>(
         $CategoriesTable.$converterkind.toJson(kind),
       ),
+      'parentId': serializer.toJson<String?>(parentId),
     };
   }
 
@@ -751,6 +789,7 @@ class Category extends DataClass implements Insertable<Category> {
     bool? synced,
     String? name,
     CategoryKind? kind,
+    Value<String?> parentId = const Value.absent(),
   }) => Category(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -759,6 +798,7 @@ class Category extends DataClass implements Insertable<Category> {
     synced: synced ?? this.synced,
     name: name ?? this.name,
     kind: kind ?? this.kind,
+    parentId: parentId.present ? parentId.value : this.parentId,
   );
   Category copyWithCompanion(CategoriesCompanion data) {
     return Category(
@@ -769,6 +809,7 @@ class Category extends DataClass implements Insertable<Category> {
       synced: data.synced.present ? data.synced.value : this.synced,
       name: data.name.present ? data.name.value : this.name,
       kind: data.kind.present ? data.kind.value : this.kind,
+      parentId: data.parentId.present ? data.parentId.value : this.parentId,
     );
   }
 
@@ -781,14 +822,23 @@ class Category extends DataClass implements Insertable<Category> {
           ..write('deletedAt: $deletedAt, ')
           ..write('synced: $synced, ')
           ..write('name: $name, ')
-          ..write('kind: $kind')
+          ..write('kind: $kind, ')
+          ..write('parentId: $parentId')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, createdAt, updatedAt, deletedAt, synced, name, kind);
+  int get hashCode => Object.hash(
+    id,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    synced,
+    name,
+    kind,
+    parentId,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -799,7 +849,8 @@ class Category extends DataClass implements Insertable<Category> {
           other.deletedAt == this.deletedAt &&
           other.synced == this.synced &&
           other.name == this.name &&
-          other.kind == this.kind);
+          other.kind == this.kind &&
+          other.parentId == this.parentId);
 }
 
 class CategoriesCompanion extends UpdateCompanion<Category> {
@@ -810,6 +861,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
   final Value<bool> synced;
   final Value<String> name;
   final Value<CategoryKind> kind;
+  final Value<String?> parentId;
   final Value<int> rowid;
   const CategoriesCompanion({
     this.id = const Value.absent(),
@@ -819,6 +871,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     this.synced = const Value.absent(),
     this.name = const Value.absent(),
     this.kind = const Value.absent(),
+    this.parentId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CategoriesCompanion.insert({
@@ -829,6 +882,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     this.synced = const Value.absent(),
     required String name,
     required CategoryKind kind,
+    this.parentId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : name = Value(name),
        kind = Value(kind);
@@ -840,6 +894,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Expression<bool>? synced,
     Expression<String>? name,
     Expression<String>? kind,
+    Expression<String>? parentId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -850,6 +905,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       if (synced != null) 'synced': synced,
       if (name != null) 'name': name,
       if (kind != null) 'kind': kind,
+      if (parentId != null) 'parent_id': parentId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -862,6 +918,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Value<bool>? synced,
     Value<String>? name,
     Value<CategoryKind>? kind,
+    Value<String?>? parentId,
     Value<int>? rowid,
   }) {
     return CategoriesCompanion(
@@ -872,6 +929,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       synced: synced ?? this.synced,
       name: name ?? this.name,
       kind: kind ?? this.kind,
+      parentId: parentId ?? this.parentId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -908,6 +966,9 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
         $CategoriesTable.$converterkind.toSql(kind.value),
       );
     }
+    if (parentId.present) {
+      map['parent_id'] = Variable<String>(parentId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -924,6 +985,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
           ..write('synced: $synced, ')
           ..write('name: $name, ')
           ..write('kind: $kind, ')
+          ..write('parentId: $parentId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();

@@ -139,8 +139,10 @@ void main() {
     expect((await balances()).keys, ['Efectivo']);
   });
 
-  test('un movimiento conserva su categoría aunque se borre', () async {
-    final category = (await db.activeCategories().get()).first;
+  test('al borrar su categoría, el movimiento queda por asignar', () async {
+    final category = (await db.activeCategories().get()).firstWhere(
+      (c) => c.name == 'Mercado',
+    );
     await db.saveMovement(
       type: MovementType.expense,
       amountCents: 100,
@@ -150,11 +152,10 @@ void main() {
       categoryId: category.id,
       occurredOn: DateTime(2026),
     );
-    await db.deleteCategory(category.id);
-    expect(
-      (await db.movementViews().getSingle()).category?.name,
-      category.name,
-    );
+    expect(await db.deleteCategory(category.id), 1);
+    final moved = (await db.movementViews().getSingle()).movement;
+    expect(moved.categoryId, unassignedExpenseId);
+    expect(moved.synced, false);
     expect(
       (await db.activeCategories().get()).map((c) => c.id),
       isNot(contains(category.id)),
