@@ -64,8 +64,34 @@ String formatNumber(int cents) {
   return '${cents < 0 ? '-' : ''}$whole$decimals';
 }
 
-String formatMoney(int cents, [Currency currency = Currency.cop]) =>
-    '${cents < 0 ? '-' : ''}${currency.symbol} ${formatNumber(cents.abs())}';
+/// "\$ 25.000" en COP; las otras monedas con su código y siempre con
+/// centavos: "USD 20,00".
+String formatMoney(int cents, [Currency currency = Currency.cop]) {
+  final sign = cents < 0 ? '-' : '';
+  if (currency == Currency.cop) return '$sign\$ ${formatNumber(cents.abs())}';
+  final whole = formatNumber(cents.abs() ~/ 100 * 100);
+  final rest = (cents.abs() % 100).toString().padLeft(2, '0');
+  return '$sign${currency.code} $whole,$rest';
+}
+
+/// Con signo explícito: "+\$ 3.100.000", "-\$ 28.000".
+String formatSigned(int cents) =>
+    cents > 0 ? '+${formatMoney(cents)}' : formatMoney(cents);
+
+/// Abreviado para espacios pequeños: "\$ 2,8M", "\$ 850 mil", "\$ 950".
+String formatCompact(int cents) {
+  final pesos = cents.abs() ~/ 100;
+  final sign = cents < 0 ? '-' : '';
+  if (pesos >= 999500) {
+    final tenths = (pesos / 100000).round();
+    final text = tenths % 10 == 0
+        ? '${tenths ~/ 10}'
+        : '${tenths ~/ 10},${tenths % 10}';
+    return '$sign\$ ${text}M';
+  }
+  if (pesos >= 1000) return '$sign\$ ${(pesos / 1000).round()} mil';
+  return '$sign\$ $pesos';
+}
 
 /// Formato neutro para CSV: "25000.50".
 String plainNumber(int cents) =>

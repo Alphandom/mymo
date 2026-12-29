@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'data/database.dart';
 import 'ui/home_page.dart';
+import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,16 +21,10 @@ class MymoApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness brightness) => ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF00695C),
-        brightness: brightness,
-      ),
-    );
     return MaterialApp(
       title: 'mymo',
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
+      theme: mymoTheme(Brightness.light),
+      darkTheme: mymoTheme(Brightness.dark),
       locale: const Locale('es', 'CO'),
       supportedLocales: const [Locale('es', 'CO')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

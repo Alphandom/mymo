@@ -30,7 +30,9 @@ void main() {
   });
 
   test('formatea la tasa', () {
-    expect(formatRate(1250), '12,50 %');
+    expect(formatRate(1250), '12,5 %');
+    expect(formatRate(1080), '10,8 %');
+    expect(formatRate(95), '0,95 %');
     expect(formatRate(1200), '12 %');
   });
 }
