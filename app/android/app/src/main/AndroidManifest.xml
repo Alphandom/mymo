@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Iniciar sesión y sincronizar con Supabase. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="mymo"
         android:name="${applicationName}"

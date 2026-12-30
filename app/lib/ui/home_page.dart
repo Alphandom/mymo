@@ -10,6 +10,7 @@ import '../data/category_tree.dart';
 import '../data/csv.dart';
 import '../data/database.dart';
 import '../money.dart';
+import '../sync/sync_service.dart';
 import 'accounts_page.dart';
 import 'categories_page.dart';
 import 'category_breakdown.dart';
@@ -22,17 +23,29 @@ import 'widgets.dart';
 enum _MenuAction {
   categories('Categorías'),
   csv('Exportar a CSV'),
-  backup('Compartir respaldo');
+  backup('Compartir respaldo'),
+  sync('Sincronizar ahora'),
+  signOut('Cerrar sesión');
 
   const _MenuAction(this.label);
 
   final String label;
 }
 
+/// La cuenta con la que se entró, si la app usa servidor.
+class HomeAccount {
+  const HomeAccount({required this.email, this.sync, required this.onSignOut});
+
+  final String email;
+  final SyncService? sync;
+  final Future<void> Function() onSignOut;
+}
+
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.db});
+  const HomePage({super.key, required this.db, this.account});
 
   final AppDatabase db;
+  final HomeAccount? account;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -141,13 +154,28 @@ class _HomePageState extends State<HomePage> {
             icon: const Icon(Icons.account_balance_wallet_outlined),
             onPressed: () => _open(AccountsPage(db: db)),
           ),
+          if (widget.account?.sync case final sync?) _SyncIndicator(sync),
           PopupMenuButton<_MenuAction>(
-            onSelected: (action) => action == _MenuAction.categories
-                ? _open(CategoriesPage(db: db))
-                : _export(action),
+            onSelected: (action) => switch (action) {
+              _MenuAction.categories => _open(CategoriesPage(db: db)),
+              _MenuAction.csv || _MenuAction.backup => _export(action),
+              _MenuAction.sync => widget.account?.sync?.syncNow(),
+              _MenuAction.signOut => widget.account?.onSignOut(),
+            },
             itemBuilder: (_) => [
               for (final action in _MenuAction.values)
-                PopupMenuItem(value: action, child: Text(action.label)),
+                if (widget.account != null ||
+                    (action != _MenuAction.sync &&
+                        action != _MenuAction.signOut))
+                  PopupMenuItem(value: action, child: Text(action.label)),
+              if (widget.account case final account?)
+                PopupMenuItem(
+                  enabled: false,
+                  child: Text(
+                    account.email,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
             ],
           ),
         ],
@@ -748,4 +776,44 @@ class _DonutPainter extends CustomPainter {
   bool shouldRepaint(_DonutPainter old) =>
       old.fractions.toString() != fractions.toString() ||
       old.palette != palette;
+}
+
+/// Nube en la barra: sincronizado, sincronizando o con error.
+class _SyncIndicator extends StatelessWidget {
+  const _SyncIndicator(this.sync);
+
+  final SyncService sync;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: sync.status,
+    builder: (context, status, _) {
+      final (icon, tip) = switch (status.phase) {
+        SyncPhase.syncing => (Icons.cloud_sync_outlined, 'Sincronizando…'),
+        SyncPhase.error => (
+          Icons.cloud_off_outlined,
+          'Sin sincronizar. Toca para reintentar.\n${status.error}',
+        ),
+        SyncPhase.idle when status.lastSync == null => (
+          Icons.cloud_outlined,
+          'Sin sincronizar todavía',
+        ),
+        SyncPhase.idle => (
+          Icons.cloud_done_outlined,
+          'Sincronizado a las '
+              '${DateFormat.Hm().format(status.lastSync!)}',
+        ),
+      };
+      return IconButton(
+        tooltip: tip,
+        icon: Icon(
+          icon,
+          color: status.phase == SyncPhase.error
+              ? Theme.of(context).colorScheme.error
+              : null,
+        ),
+        onPressed: status.phase == SyncPhase.syncing ? null : sync.syncNow,
+      );
+    },
+  );
 }

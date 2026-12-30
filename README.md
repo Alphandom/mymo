@@ -1,7 +1,8 @@
 # mymo
 
 App personal de finanzas para Android, hecha en Flutter. Funciona sin
-internet: cada movimiento se guarda en SQLite en el celular.
+internet: cada movimiento se guarda en SQLite en el celular y se sincroniza con
+tu cuenta (Supabase) cuando hay conexión.
 
 ## Qué hace hoy
 
@@ -21,13 +22,15 @@ internet: cada movimiento se guarda en SQLite en el celular.
   inversiones y dinero prestado a personas, con tasa EA (o mensual), fecha de
   vencimiento e intereses estimados. Desde la ficha se registra el
   rendimiento, se abona, se renueva al vencer o se liquida.
+- Cuenta con correo y contraseña; los datos se sincronizan entre celulares.
 - Diseño propio (Material 3, verde azulado #00695C) con modo claro y oscuro y
   tipografías incluidas en la app: Alata, Instrument Sans y Red Hat Mono.
 
 ## Estructura
 
 ```
-app/    App Flutter (Android). Ver app/README.md para compilar.
+app/       App Flutter (Android). Ver app/README.md para compilar.
+supabase/  Esquema del servidor (migraciones SQL con seguridad por usuario).
 ```
 
 ## Hoja de ruta
@@ -35,6 +38,7 @@ app/    App Flutter (Android). Ver app/README.md para compilar.
 1. ~~Inversiones y préstamos~~ (versión 0.2.0), ~~subcategorías~~ (0.3.0) y
    ~~nuevo diseño~~ (0.4.0).
 2. Tipo de cuenta (ahorros, billetera, efectivo) y cuentas en otras monedas.
-3. Usuarios y sincronización con Supabase.
+3. ~~Usuarios y sincronización con Supabase~~ (0.5.0). Luego: inicio con
+   Google.
 4. Grupos de gastos compartidos, al estilo Tricount, y deudas entre personas.
 5. Resumen anual de gastos, al estilo Wrapped.

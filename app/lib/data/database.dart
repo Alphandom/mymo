@@ -150,6 +150,9 @@ class Investments extends Table with SyncColumns {
   TextColumn get closedOn => text().map(const CalendarDay()).nullable()();
 }
 
+/// Tablas que se sincronizan, en orden: cada una solo apunta a las anteriores.
+const syncTables = ['accounts', 'categories', 'investments', 'movements'];
+
 class MovementView {
   const MovementView(
     this.movement,
@@ -846,6 +849,108 @@ class AppDatabase extends _$AppDatabase {
       ),
     );
   });
+
+  // --- Sincronización ---
+
+  /// Filas con cambios sin subir, con los nombres de columna de SQL.
+  Future<List<Map<String, Object?>>> pendingRows(String table) async {
+    _checkSyncTable(table);
+    final rows = await customSelect('SELECT * FROM $table WHERE synced = 0')
+        .get();
+    return [for (final r in rows) r.data];
+  }
+
+  Future<int> pendingCount() async {
+    var total = 0;
+    for (final table in syncTables) {
+      total += await customSelect(
+        'SELECT COUNT(*) AS n FROM $table WHERE synced = 0',
+      ).map((r) => r.read<int>('n')).getSingle();
+    }
+    return total;
+  }
+
+  /// Marca la fila como subida, salvo que haya cambiado mientras se subía.
+  Future<void> markSynced(String table, String id, int updatedAtMillis) {
+    _checkSyncTable(table);
+    return customUpdate(
+      'UPDATE $table SET synced = 1 WHERE id = ? AND updated_at = ?',
+      variables: [Variable.withString(id), Variable.withInt(updatedAtMillis)],
+      updates: {_tableByName(table)},
+      updateKind: UpdateKind.update,
+    );
+  }
+
+  /// Guarda filas que llegaron del servidor. Una fila con cambios locales sin
+  /// subir y más nueva que la del servidor se conserva (gana el último cambio).
+  Future<void> applyRemote(
+    String table,
+    List<Map<String, Object?>> rows,
+  ) async {
+    _checkSyncTable(table);
+    if (rows.isEmpty) return;
+    final columns = (await customSelect(
+      'SELECT name FROM pragma_table_info(?)',
+      variables: [Variable.withString(table)],
+    ).get()).map((r) => r.read<String>('name')).toList();
+    final names = columns.join(', ');
+    final marks = List.filled(columns.length, '?').join(', ');
+    final updates = [
+      for (final c in columns)
+        if (c != 'id') '$c = excluded.$c',
+    ].join(', ');
+    await transaction(() async {
+      // Las llaves foráneas se revisan al final: una subcategoría puede
+      // llegar antes que su madre.
+      await customStatement('PRAGMA defer_foreign_keys = ON');
+      for (final row in rows) {
+        await customStatement(
+          'INSERT INTO $table ($names) VALUES ($marks) '
+          'ON CONFLICT(id) DO UPDATE SET $updates '
+          'WHERE $table.synced = 1 OR excluded.updated_at >= $table.updated_at',
+          [for (final c in columns) c == 'synced' ? 1 : row[c]],
+        );
+      }
+    });
+    notifyUpdates({TableUpdate.onTable(_tableByName(table))});
+  }
+
+  /// Categorías que la app necesita siempre; no toca las que ya existan.
+  Future<void> ensureSystemCategories() async {
+    await _seedSystemCategories();
+    await _seedReturnsCategory();
+  }
+
+  /// Si hay datos propios: movimientos o inversiones. Las cuentas y
+  /// categorías iniciales no cuentan.
+  Future<bool> hasUserData() async {
+    final n = await customSelect(
+      'SELECT (SELECT COUNT(*) FROM movements) + '
+      '(SELECT COUNT(*) FROM investments) AS n',
+    ).map((r) => r.read<int>('n')).getSingle();
+    return n > 0;
+  }
+
+  /// Borra todo lo del celular y deja la base como recién instalada.
+  Future<void> wipeLocalData({bool reseed = true}) => transaction(() async {
+    for (final table in syncTables.reversed) {
+      await customStatement('DELETE FROM $table');
+    }
+    if (reseed) {
+      await _seed();
+      await _seedSystemCategories();
+    }
+    notifyUpdates({
+      for (final t in syncTables) TableUpdate.onTable(_tableByName(t)),
+    });
+  });
+
+  TableInfo<Table, Object?> _tableByName(String name) =>
+      allTables.firstWhere((t) => t.actualTableName == name);
+
+  static void _checkSyncTable(String table) {
+    if (!syncTables.contains(table)) throw ArgumentError('Tabla: $table');
+  }
 
   /// Copia íntegra de la base en [path], que no debe existir.
   Future<void> backupTo(String path) =>
