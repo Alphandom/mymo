@@ -4,3 +4,8 @@
 *.jks
 *.keystore
 key.properties
+
+# Credenciales de Supabase: nunca al repositorio (las plantillas *.example sí).
+.env
+.env.*
+!.env.example

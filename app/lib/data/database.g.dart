@@ -1986,17 +1986,15 @@ class $InvestmentsTable extends Investments
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       ).withConverter<DateTime>($InvestmentsTable.$converterstartOn);
-  static const VerificationMeta _termMonthsMeta = const VerificationMeta(
-    'termMonths',
-  );
   @override
-  late final GeneratedColumn<int> termMonths = GeneratedColumn<int>(
-    'term_months',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
+  late final GeneratedColumnWithTypeConverter<DateTime?, String> maturityOn =
+      GeneratedColumn<String>(
+        'maturity_on',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<DateTime?>($InvestmentsTable.$convertermaturityOnn);
   @override
   late final GeneratedColumnWithTypeConverter<Payout?, String> payout =
       GeneratedColumn<String>(
@@ -2006,6 +2004,16 @@ class $InvestmentsTable extends Investments
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       ).withConverter<Payout?>($InvestmentsTable.$converterpayoutn);
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   @override
   late final GeneratedColumnWithTypeConverter<DateTime?, String> closedOn =
       GeneratedColumn<String>(
@@ -2027,8 +2035,9 @@ class $InvestmentsTable extends Investments
     counterparty,
     rateBp,
     startOn,
-    termMonths,
+    maturityOn,
     payout,
+    note,
     closedOn,
   ];
   @override
@@ -2075,10 +2084,10 @@ class $InvestmentsTable extends Investments
         rateBp.isAcceptableOrUnknown(data['rate_bp']!, _rateBpMeta),
       );
     }
-    if (data.containsKey('term_months')) {
+    if (data.containsKey('note')) {
       context.handle(
-        _termMonthsMeta,
-        termMonths.isAcceptableOrUnknown(data['term_months']!, _termMonthsMeta),
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
       );
     }
     return context;
@@ -2140,9 +2149,11 @@ class $InvestmentsTable extends Investments
           data['${effectivePrefix}start_on'],
         )!,
       ),
-      termMonths: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}term_months'],
+      maturityOn: $InvestmentsTable.$convertermaturityOnn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}maturity_on'],
+        ),
       ),
       payout: $InvestmentsTable.$converterpayoutn.fromSql(
         attachedDatabase.typeMapping.read(
@@ -2150,6 +2161,10 @@ class $InvestmentsTable extends Investments
           data['${effectivePrefix}payout'],
         ),
       ),
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      )!,
       closedOn: $InvestmentsTable.$converterclosedOnn.fromSql(
         attachedDatabase.typeMapping.read(
           DriftSqlType.string,
@@ -2173,6 +2188,10 @@ class $InvestmentsTable extends Investments
       const EnumNameConverter<InvestmentType>(InvestmentType.values);
   static TypeConverter<DateTime, String> $converterstartOn =
       const CalendarDay();
+  static TypeConverter<DateTime, String> $convertermaturityOn =
+      const CalendarDay();
+  static TypeConverter<DateTime?, String?> $convertermaturityOnn =
+      NullAwareTypeConverter.wrap($convertermaturityOn);
   static JsonTypeConverter2<Payout, String, String> $converterpayout =
       const EnumNameConverter<Payout>(Payout.values);
   static JsonTypeConverter2<Payout?, String?, String?> $converterpayoutn =
@@ -2197,9 +2216,14 @@ class Investment extends DataClass implements Insertable<Investment> {
 
   /// Tasa efectiva anual en centésimas de punto (12,5 % → 1250).
   final int? rateBp;
+
+  /// Inicio del plazo actual: cambia al renovar.
   final DateTime startOn;
-  final int? termMonths;
+  final DateTime? maturityOn;
+
+  /// Solo en CDT.
   final Payout? payout;
+  final String note;
   final DateTime? closedOn;
   const Investment({
     required this.id,
@@ -2212,8 +2236,9 @@ class Investment extends DataClass implements Insertable<Investment> {
     required this.counterparty,
     this.rateBp,
     required this.startOn,
-    this.termMonths,
+    this.maturityOn,
     this.payout,
+    required this.note,
     this.closedOn,
   });
   @override
@@ -2251,14 +2276,17 @@ class Investment extends DataClass implements Insertable<Investment> {
         $InvestmentsTable.$converterstartOn.toSql(startOn),
       );
     }
-    if (!nullToAbsent || termMonths != null) {
-      map['term_months'] = Variable<int>(termMonths);
+    if (!nullToAbsent || maturityOn != null) {
+      map['maturity_on'] = Variable<String>(
+        $InvestmentsTable.$convertermaturityOnn.toSql(maturityOn),
+      );
     }
     if (!nullToAbsent || payout != null) {
       map['payout'] = Variable<String>(
         $InvestmentsTable.$converterpayoutn.toSql(payout),
       );
     }
+    map['note'] = Variable<String>(note);
     if (!nullToAbsent || closedOn != null) {
       map['closed_on'] = Variable<String>(
         $InvestmentsTable.$converterclosedOnn.toSql(closedOn),
@@ -2283,12 +2311,13 @@ class Investment extends DataClass implements Insertable<Investment> {
           ? const Value.absent()
           : Value(rateBp),
       startOn: Value(startOn),
-      termMonths: termMonths == null && nullToAbsent
+      maturityOn: maturityOn == null && nullToAbsent
           ? const Value.absent()
-          : Value(termMonths),
+          : Value(maturityOn),
       payout: payout == null && nullToAbsent
           ? const Value.absent()
           : Value(payout),
+      note: Value(note),
       closedOn: closedOn == null && nullToAbsent
           ? const Value.absent()
           : Value(closedOn),
@@ -2313,10 +2342,11 @@ class Investment extends DataClass implements Insertable<Investment> {
       counterparty: serializer.fromJson<String>(json['counterparty']),
       rateBp: serializer.fromJson<int?>(json['rateBp']),
       startOn: serializer.fromJson<DateTime>(json['startOn']),
-      termMonths: serializer.fromJson<int?>(json['termMonths']),
+      maturityOn: serializer.fromJson<DateTime?>(json['maturityOn']),
       payout: $InvestmentsTable.$converterpayoutn.fromJson(
         serializer.fromJson<String?>(json['payout']),
       ),
+      note: serializer.fromJson<String>(json['note']),
       closedOn: serializer.fromJson<DateTime?>(json['closedOn']),
     );
   }
@@ -2336,10 +2366,11 @@ class Investment extends DataClass implements Insertable<Investment> {
       'counterparty': serializer.toJson<String>(counterparty),
       'rateBp': serializer.toJson<int?>(rateBp),
       'startOn': serializer.toJson<DateTime>(startOn),
-      'termMonths': serializer.toJson<int?>(termMonths),
+      'maturityOn': serializer.toJson<DateTime?>(maturityOn),
       'payout': serializer.toJson<String?>(
         $InvestmentsTable.$converterpayoutn.toJson(payout),
       ),
+      'note': serializer.toJson<String>(note),
       'closedOn': serializer.toJson<DateTime?>(closedOn),
     };
   }
@@ -2355,8 +2386,9 @@ class Investment extends DataClass implements Insertable<Investment> {
     String? counterparty,
     Value<int?> rateBp = const Value.absent(),
     DateTime? startOn,
-    Value<int?> termMonths = const Value.absent(),
+    Value<DateTime?> maturityOn = const Value.absent(),
     Value<Payout?> payout = const Value.absent(),
+    String? note,
     Value<DateTime?> closedOn = const Value.absent(),
   }) => Investment(
     id: id ?? this.id,
@@ -2369,8 +2401,9 @@ class Investment extends DataClass implements Insertable<Investment> {
     counterparty: counterparty ?? this.counterparty,
     rateBp: rateBp.present ? rateBp.value : this.rateBp,
     startOn: startOn ?? this.startOn,
-    termMonths: termMonths.present ? termMonths.value : this.termMonths,
+    maturityOn: maturityOn.present ? maturityOn.value : this.maturityOn,
     payout: payout.present ? payout.value : this.payout,
+    note: note ?? this.note,
     closedOn: closedOn.present ? closedOn.value : this.closedOn,
   );
   Investment copyWithCompanion(InvestmentsCompanion data) {
@@ -2387,10 +2420,11 @@ class Investment extends DataClass implements Insertable<Investment> {
           : this.counterparty,
       rateBp: data.rateBp.present ? data.rateBp.value : this.rateBp,
       startOn: data.startOn.present ? data.startOn.value : this.startOn,
-      termMonths: data.termMonths.present
-          ? data.termMonths.value
-          : this.termMonths,
+      maturityOn: data.maturityOn.present
+          ? data.maturityOn.value
+          : this.maturityOn,
       payout: data.payout.present ? data.payout.value : this.payout,
+      note: data.note.present ? data.note.value : this.note,
       closedOn: data.closedOn.present ? data.closedOn.value : this.closedOn,
     );
   }
@@ -2408,8 +2442,9 @@ class Investment extends DataClass implements Insertable<Investment> {
           ..write('counterparty: $counterparty, ')
           ..write('rateBp: $rateBp, ')
           ..write('startOn: $startOn, ')
-          ..write('termMonths: $termMonths, ')
+          ..write('maturityOn: $maturityOn, ')
           ..write('payout: $payout, ')
+          ..write('note: $note, ')
           ..write('closedOn: $closedOn')
           ..write(')'))
         .toString();
@@ -2427,8 +2462,9 @@ class Investment extends DataClass implements Insertable<Investment> {
     counterparty,
     rateBp,
     startOn,
-    termMonths,
+    maturityOn,
     payout,
+    note,
     closedOn,
   );
   @override
@@ -2445,8 +2481,9 @@ class Investment extends DataClass implements Insertable<Investment> {
           other.counterparty == this.counterparty &&
           other.rateBp == this.rateBp &&
           other.startOn == this.startOn &&
-          other.termMonths == this.termMonths &&
+          other.maturityOn == this.maturityOn &&
           other.payout == this.payout &&
+          other.note == this.note &&
           other.closedOn == this.closedOn);
 }
 
@@ -2461,8 +2498,9 @@ class InvestmentsCompanion extends UpdateCompanion<Investment> {
   final Value<String> counterparty;
   final Value<int?> rateBp;
   final Value<DateTime> startOn;
-  final Value<int?> termMonths;
+  final Value<DateTime?> maturityOn;
   final Value<Payout?> payout;
+  final Value<String> note;
   final Value<DateTime?> closedOn;
   final Value<int> rowid;
   const InvestmentsCompanion({
@@ -2476,8 +2514,9 @@ class InvestmentsCompanion extends UpdateCompanion<Investment> {
     this.counterparty = const Value.absent(),
     this.rateBp = const Value.absent(),
     this.startOn = const Value.absent(),
-    this.termMonths = const Value.absent(),
+    this.maturityOn = const Value.absent(),
     this.payout = const Value.absent(),
+    this.note = const Value.absent(),
     this.closedOn = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -2492,8 +2531,9 @@ class InvestmentsCompanion extends UpdateCompanion<Investment> {
     this.counterparty = const Value.absent(),
     this.rateBp = const Value.absent(),
     required DateTime startOn,
-    this.termMonths = const Value.absent(),
+    this.maturityOn = const Value.absent(),
     this.payout = const Value.absent(),
+    this.note = const Value.absent(),
     this.closedOn = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : accountId = Value(accountId),
@@ -2510,8 +2550,9 @@ class InvestmentsCompanion extends UpdateCompanion<Investment> {
     Expression<String>? counterparty,
     Expression<int>? rateBp,
     Expression<String>? startOn,
-    Expression<int>? termMonths,
+    Expression<String>? maturityOn,
     Expression<String>? payout,
+    Expression<String>? note,
     Expression<String>? closedOn,
     Expression<int>? rowid,
   }) {
@@ -2526,8 +2567,9 @@ class InvestmentsCompanion extends UpdateCompanion<Investment> {
       if (counterparty != null) 'counterparty': counterparty,
       if (rateBp != null) 'rate_bp': rateBp,
       if (startOn != null) 'start_on': startOn,
-      if (termMonths != null) 'term_months': termMonths,
+      if (maturityOn != null) 'maturity_on': maturityOn,
       if (payout != null) 'payout': payout,
+      if (note != null) 'note': note,
       if (closedOn != null) 'closed_on': closedOn,
       if (rowid != null) 'rowid': rowid,
     });
@@ -2544,8 +2586,9 @@ class InvestmentsCompanion extends UpdateCompanion<Investment> {
     Value<String>? counterparty,
     Value<int?>? rateBp,
     Value<DateTime>? startOn,
-    Value<int?>? termMonths,
+    Value<DateTime?>? maturityOn,
     Value<Payout?>? payout,
+    Value<String>? note,
     Value<DateTime?>? closedOn,
     Value<int>? rowid,
   }) {
@@ -2560,8 +2603,9 @@ class InvestmentsCompanion extends UpdateCompanion<Investment> {
       counterparty: counterparty ?? this.counterparty,
       rateBp: rateBp ?? this.rateBp,
       startOn: startOn ?? this.startOn,
-      termMonths: termMonths ?? this.termMonths,
+      maturityOn: maturityOn ?? this.maturityOn,
       payout: payout ?? this.payout,
+      note: note ?? this.note,
       closedOn: closedOn ?? this.closedOn,
       rowid: rowid ?? this.rowid,
     );
@@ -2610,13 +2654,18 @@ class InvestmentsCompanion extends UpdateCompanion<Investment> {
         $InvestmentsTable.$converterstartOn.toSql(startOn.value),
       );
     }
-    if (termMonths.present) {
-      map['term_months'] = Variable<int>(termMonths.value);
+    if (maturityOn.present) {
+      map['maturity_on'] = Variable<String>(
+        $InvestmentsTable.$convertermaturityOnn.toSql(maturityOn.value),
+      );
     }
     if (payout.present) {
       map['payout'] = Variable<String>(
         $InvestmentsTable.$converterpayoutn.toSql(payout.value),
       );
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
     }
     if (closedOn.present) {
       map['closed_on'] = Variable<String>(
@@ -2642,8 +2691,9 @@ class InvestmentsCompanion extends UpdateCompanion<Investment> {
           ..write('counterparty: $counterparty, ')
           ..write('rateBp: $rateBp, ')
           ..write('startOn: $startOn, ')
-          ..write('termMonths: $termMonths, ')
+          ..write('maturityOn: $maturityOn, ')
           ..write('payout: $payout, ')
+          ..write('note: $note, ')
           ..write('closedOn: $closedOn, ')
           ..write('rowid: $rowid')
           ..write(')'))

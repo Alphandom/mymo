@@ -40,7 +40,19 @@ void main() {
   test('formatea', () {
     expect(formatMoney(2500000), r'$ 25.000');
     expect(formatMoney(-123456789), r'-$ 1.234.567,89');
-    expect(formatMoney(1299, Currency.usd), r'US$ 12,99');
+    expect(formatMoney(1299, Currency.usd), 'USD 12,99');
+    expect(formatMoney(2000, Currency.eur), 'EUR 20,00');
+    expect(formatMoney(-123456700, Currency.usd), '-USD 1.234.567,00');
+  });
+
+  test('formatos con signo y abreviados', () {
+    expect(formatSigned(310000000), r'+$ 3.100.000');
+    expect(formatSigned(-2800000), r'-$ 28.000');
+    expect(formatSigned(0), r'$ 0');
+    expect(formatCompact(284530000), r'$ 2,8M');
+    expect(formatCompact(300000000), r'$ 3M');
+    expect(formatCompact(85040000), r'$ 850 mil');
+    expect(formatCompact(95000), r'$ 950');
     expect(plainNumber(-5), '-0.05');
   });
 

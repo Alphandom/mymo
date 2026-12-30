@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../finance.dart';
 import '../money.dart';
 
 part 'database.g.dart';
@@ -11,7 +12,21 @@ enum MovementType { expense, income, transfer }
 
 enum CategoryKind { expense, income }
 
-enum InvestmentType { cdt, highYield, fund, loan }
+enum InvestmentType {
+  cdt,
+  highYield,
+  fund,
+  other,
+  loan;
+
+  bool get isLoan => this == loan;
+
+  /// Los que tienen fecha de vencimiento (en "Otro" y préstamos es opcional).
+  bool get hasMaturity => this == cdt || this == other || this == loan;
+
+  /// Un fondo no tiene tasa: su valor sube o baja.
+  bool get hasRate => this != fund;
+}
 
 enum Payout { atMaturity, monthly }
 
@@ -124,11 +139,19 @@ class Investments extends Table with SyncColumns {
 
   /// Tasa efectiva anual en centésimas de punto (12,5 % → 1250).
   IntColumn get rateBp => integer().nullable()();
+
+  /// Inicio del plazo actual: cambia al renovar.
   TextColumn get startOn => text().map(const CalendarDay())();
-  IntColumn get termMonths => integer().nullable()();
+  TextColumn get maturityOn => text().map(const CalendarDay()).nullable()();
+
+  /// Solo en CDT.
   TextColumn get payout => textEnum<Payout>().nullable()();
+  TextColumn get note => text().withDefault(const Constant(''))();
   TextColumn get closedOn => text().map(const CalendarDay()).nullable()();
 }
+
+/// Tablas que se sincronizan, en orden: cada una solo apunta a las anteriores.
+const syncTables = ['accounts', 'categories', 'investments', 'movements'];
 
 class MovementView {
   const MovementView(
@@ -172,7 +195,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   /// Cada cambio de tablas sube [schemaVersion] y agrega su paso en
   /// onUpgrade, para que la base del celular se transforme sin perder datos.
@@ -191,6 +214,8 @@ class AppDatabase extends _$AppDatabase {
       if (from < 3) {
         await m.addColumn(categories, categories.parentId);
       }
+      // Antes de la 2 la tabla se acaba de crear ya con la forma nueva.
+      if (from >= 2 && from < 4) await _migrateTermToMaturity(m);
     },
     beforeOpen: (_) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -199,6 +224,30 @@ class AppDatabase extends _$AppDatabase {
       await _seedSystemCategories();
     },
   );
+
+  /// v4: el plazo en meses pasa a ser una fecha de vencimiento, y se agrega
+  /// la nota.
+  Future<void> _migrateTermToMaturity(Migrator m) async {
+    await m.addColumn(investments, investments.maturityOn);
+    await m.addColumn(investments, investments.note);
+    const day = CalendarDay();
+    final rows = await customSelect(
+      'SELECT id, start_on, term_months FROM investments '
+      'WHERE term_months IS NOT NULL',
+    ).get();
+    for (final row in rows) {
+      final maturity = addMonths(
+        day.fromSql(row.read<String>('start_on')),
+        row.read<int>('term_months'),
+      );
+      await customStatement(
+        'UPDATE investments SET maturity_on = ? WHERE id = ?',
+        [day.toSql(maturity), row.read<String>('id')],
+      );
+    }
+    // Reconstruye la tabla sin la columna vieja term_months.
+    await m.alterTable(TableMigration(investments));
+  }
 
   Future<void> _seed() async {
     const expense = [
@@ -633,8 +682,9 @@ class AppDatabase extends _$AppDatabase {
     String counterparty = '',
     int? rateBp,
     required DateTime startOn,
-    int? termMonths,
+    DateTime? maturityOn,
     Payout? payout,
+    String note = '',
     int amountCents = 0,
     String? fromAccountId,
   }) => transaction(() async {
@@ -642,20 +692,22 @@ class AppDatabase extends _$AppDatabase {
     if (rateBp != null && (rateBp < 0 || rateBp > 100000)) {
       throw ArgumentError('La tasa está fuera de rango');
     }
-    if (termMonths != null && (termMonths < 1 || termMonths > 600)) {
-      throw ArgumentError('El plazo debe estar entre 1 y 600 meses');
+    final maturity = type.hasMaturity ? maturityOn : null;
+    if (maturity != null && !maturity.isAfter(startOn)) {
+      throw ArgumentError('El vencimiento debe ser después del inicio');
     }
-    if (type == InvestmentType.cdt && (rateBp == null || termMonths == null)) {
-      throw ArgumentError('Un CDT necesita tasa y plazo');
+    if (type == InvestmentType.cdt && (rateBp == null || maturity == null)) {
+      throw ArgumentError('Un CDT necesita tasa y vencimiento');
     }
-    final hasTerm = type == InvestmentType.cdt || type == InvestmentType.loan;
+    final isCdt = type == InvestmentType.cdt;
     final terms = InvestmentsCompanion(
       type: Value(type),
       counterparty: Value(counterparty.trim()),
-      rateBp: Value(type == InvestmentType.fund ? null : rateBp),
+      rateBp: Value(type.hasRate ? rateBp : null),
       startOn: Value(startOn),
-      termMonths: Value(hasTerm ? termMonths : null),
-      payout: Value(hasTerm ? payout ?? Payout.atMaturity : null),
+      maturityOn: Value(maturity),
+      payout: Value(isCdt ? payout ?? Payout.atMaturity : null),
+      note: Value(note.trim()),
     );
 
     if (accountId != null) {
@@ -721,24 +773,184 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Cierra la inversión solo si su saldo es cero; devuelve si la cerró.
-  Future<bool> closeInvestment(String accountId, DateTime day) =>
-      transaction(() async {
-        final balance = (await accountBalances().get()).firstWhere(
-          (b) => b.account.id == accountId,
+  /// Renueva al vencer: registra los intereses del plazo que termina (que
+  /// quedan invertidos) y empieza un plazo nuevo el día [on].
+  Future<void> renewInvestment(
+    String accountId, {
+    required DateTime on,
+    required int interestCents,
+    required DateTime maturityOn,
+    int? rateBp,
+  }) => transaction(() async {
+    if (!maturityOn.isAfter(on)) {
+      throw ArgumentError('El vencimiento debe ser después de la renovación');
+    }
+    if (rateBp != null && (rateBp < 0 || rateBp > 100000)) {
+      throw ArgumentError('La tasa está fuera de rango');
+    }
+    await recordReturn(
+      accountId,
+      interestCents,
+      on,
+      note: 'Intereses al renovar',
+    );
+    await (update(
+      investments,
+    )..where((i) => i.accountId.equals(accountId))).write(
+      InvestmentsCompanion(
+        startOn: Value(on),
+        maturityOn: Value(maturityOn),
+        rateBp: Value(rateBp),
+        updatedAt: Value(DateTime.now()),
+        synced: const Value(false),
+      ),
+    );
+  });
+
+  /// Liquida: pasa [receivedCents] a [toAccountId] y cierra la inversión.
+  ///
+  /// La diferencia con el saldo se registra como rendimiento (o pérdida, por
+  /// ejemplo una retención o lo que no se pagó de un préstamo).
+  Future<void> liquidateInvestment(
+    String accountId, {
+    required String toAccountId,
+    required int receivedCents,
+    required DateTime on,
+  }) => transaction(() async {
+    if (receivedCents < 0) throw ArgumentError('Valor no válido');
+    final balance = (await accountBalances().get()).firstWhere(
+      (b) => b.account.id == accountId,
+    );
+    await recordReturn(
+      accountId,
+      receivedCents - balance.balanceCents,
+      on,
+      note: 'Ajuste al liquidar',
+    );
+    if (receivedCents > 0) {
+      await saveMovement(
+        type: MovementType.transfer,
+        amountCents: receivedCents,
+        currency: Currency.cop,
+        rateCents: 100,
+        accountId: accountId,
+        toAccountId: toAccountId,
+        occurredOn: on,
+        note: 'Liquidación',
+      );
+    }
+    await (update(
+      investments,
+    )..where((i) => i.accountId.equals(accountId))).write(
+      InvestmentsCompanion(
+        closedOn: Value(on),
+        updatedAt: Value(DateTime.now()),
+        synced: const Value(false),
+      ),
+    );
+  });
+
+  // --- Sincronización ---
+
+  /// Filas con cambios sin subir, con los nombres de columna de SQL.
+  Future<List<Map<String, Object?>>> pendingRows(String table) async {
+    _checkSyncTable(table);
+    final rows = await customSelect('SELECT * FROM $table WHERE synced = 0')
+        .get();
+    return [for (final r in rows) r.data];
+  }
+
+  Future<int> pendingCount() async {
+    var total = 0;
+    for (final table in syncTables) {
+      total += await customSelect(
+        'SELECT COUNT(*) AS n FROM $table WHERE synced = 0',
+      ).map((r) => r.read<int>('n')).getSingle();
+    }
+    return total;
+  }
+
+  /// Marca la fila como subida, salvo que haya cambiado mientras se subía.
+  Future<void> markSynced(String table, String id, int updatedAtMillis) {
+    _checkSyncTable(table);
+    return customUpdate(
+      'UPDATE $table SET synced = 1 WHERE id = ? AND updated_at = ?',
+      variables: [Variable.withString(id), Variable.withInt(updatedAtMillis)],
+      updates: {_tableByName(table)},
+      updateKind: UpdateKind.update,
+    );
+  }
+
+  /// Guarda filas que llegaron del servidor. Una fila con cambios locales sin
+  /// subir y más nueva que la del servidor se conserva (gana el último cambio).
+  Future<void> applyRemote(
+    String table,
+    List<Map<String, Object?>> rows,
+  ) async {
+    _checkSyncTable(table);
+    if (rows.isEmpty) return;
+    final columns = (await customSelect(
+      'SELECT name FROM pragma_table_info(?)',
+      variables: [Variable.withString(table)],
+    ).get()).map((r) => r.read<String>('name')).toList();
+    final names = columns.join(', ');
+    final marks = List.filled(columns.length, '?').join(', ');
+    final updates = [
+      for (final c in columns)
+        if (c != 'id') '$c = excluded.$c',
+    ].join(', ');
+    await transaction(() async {
+      // Las llaves foráneas se revisan al final: una subcategoría puede
+      // llegar antes que su madre.
+      await customStatement('PRAGMA defer_foreign_keys = ON');
+      for (final row in rows) {
+        await customStatement(
+          'INSERT INTO $table ($names) VALUES ($marks) '
+          'ON CONFLICT(id) DO UPDATE SET $updates '
+          'WHERE $table.synced = 1 OR excluded.updated_at >= $table.updated_at',
+          [for (final c in columns) c == 'synced' ? 1 : row[c]],
         );
-        if (balance.balanceCents != 0) return false;
-        await (update(
-          investments,
-        )..where((i) => i.accountId.equals(accountId))).write(
-          InvestmentsCompanion(
-            closedOn: Value(day),
-            updatedAt: Value(DateTime.now()),
-            synced: const Value(false),
-          ),
-        );
-        return true;
-      });
+      }
+    });
+    notifyUpdates({TableUpdate.onTable(_tableByName(table))});
+  }
+
+  /// Categorías que la app necesita siempre; no toca las que ya existan.
+  Future<void> ensureSystemCategories() async {
+    await _seedSystemCategories();
+    await _seedReturnsCategory();
+  }
+
+  /// Si hay datos propios: movimientos o inversiones. Las cuentas y
+  /// categorías iniciales no cuentan.
+  Future<bool> hasUserData() async {
+    final n = await customSelect(
+      'SELECT (SELECT COUNT(*) FROM movements) + '
+      '(SELECT COUNT(*) FROM investments) AS n',
+    ).map((r) => r.read<int>('n')).getSingle();
+    return n > 0;
+  }
+
+  /// Borra todo lo del celular y deja la base como recién instalada.
+  Future<void> wipeLocalData({bool reseed = true}) => transaction(() async {
+    for (final table in syncTables.reversed) {
+      await customStatement('DELETE FROM $table');
+    }
+    if (reseed) {
+      await _seed();
+      await _seedSystemCategories();
+    }
+    notifyUpdates({
+      for (final t in syncTables) TableUpdate.onTable(_tableByName(t)),
+    });
+  });
+
+  TableInfo<Table, Object?> _tableByName(String name) =>
+      allTables.firstWhere((t) => t.actualTableName == name);
+
+  static void _checkSyncTable(String table) {
+    if (!syncTables.contains(table)) throw ArgumentError('Tabla: $table');
+  }
 
   /// Copia íntegra de la base en [path], que no debe existir.
   Future<void> backupTo(String path) =>

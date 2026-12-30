@@ -6,6 +6,7 @@ import '../data/csv.dart';
 import '../data/database.dart';
 import '../money.dart';
 import 'category_picker.dart';
+import 'widgets.dart';
 
 /// Crea un movimiento, o edita [movement] si se pasa.
 class MovementForm extends StatefulWidget {
@@ -151,12 +152,7 @@ class _MovementFormState extends State<MovementForm> {
   }
 
   Future<void> _pickDay() async {
-    final day = await showDatePicker(
-      context: context,
-      initialDate: _day,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-    );
+    final day = await pickDay(context, _day);
     if (day != null) setState(() => _day = day);
   }
 
@@ -223,151 +219,133 @@ class _MovementFormState extends State<MovementForm> {
 
     return Form(
       key: _formKey,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+      child: Column(
         children: [
-          SegmentedButton<MovementType>(
-            showSelectedIcon: false,
-            segments: [
-              for (final type in MovementType.values)
-                ButtonSegment(
-                  value: type,
-                  label: FittedBox(child: Text(movementTypeNames[type]!)),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                PillTabs<MovementType>(
+                  values: MovementType.values,
+                  label: (type) => movementTypeNames[type]!,
+                  selected: _type,
+                  onChanged: (type) => setState(() {
+                    if (type != _type) _categoryId = null;
+                    _type = type;
+                  }),
                 ),
-            ],
-            selected: {_type},
-            onSelectionChanged: (selection) => setState(() {
-              _type = selection.single;
-              _categoryId = null;
-            }),
-          ),
-          gap,
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextFormField(
-                  key: const Key('amount'),
+                gap,
+                AmountCard(
+                  label: 'Monto',
+                  fieldKey: const Key('amount'),
                   controller: _amount,
+                  currency: _currency,
+                  onCurrencyChanged: _setCurrency,
                   autofocus: widget.movement == null,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Monto',
-                    border: const OutlineInputBorder(),
-                    // Muestra cómo se interpretó lo escrito.
-                    helperText: cop == null ? ' ' : '= ${formatMoney(cop)} COP',
-                  ),
                   validator: _validateMoney,
                   onChanged: (_) => setState(() {}),
                 ),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 112,
-                child: DropdownButtonFormField<Currency>(
-                  key: const Key('currency'),
-                  initialValue: _currency,
-                  decoration: const InputDecoration(
-                    labelText: 'Moneda',
-                    border: OutlineInputBorder(),
+                if (_currency != Currency.cop) ...[
+                  gap,
+                  LabeledField(
+                    label: 'Pesos por 1 ${_currency.code}',
+                    child: TextFormField(
+                      key: const Key('rate'),
+                      controller: _rate,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        // Muestra cómo se interpretó lo escrito.
+                        helperText: cop == null
+                            ? 'Se sugiere la última tasa que usaste'
+                            : '= ${formatMoney(cop)} COP',
+                      ),
+                      validator: _validateMoney,
+                      onChanged: (_) => setState(() {}),
+                    ),
                   ),
-                  items: [
-                    for (final c in Currency.values)
-                      DropdownMenuItem(value: c, child: Text(c.code)),
-                  ],
-                  onChanged: (c) => _setCurrency(c!),
+                ],
+                gap,
+                LabeledField(
+                  label: isTransfer ? 'Desde' : 'Cuenta',
+                  child: DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _accountId,
+                    icon: const Icon(Icons.expand_more),
+                    style: Theme.of(context).textTheme.bodyLarge,
+                    items: accountItems,
+                    validator: (id) => id == null ? 'Elige una cuenta' : null,
+                    onChanged: (id) => setState(() => _accountId = id),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          if (_currency != Currency.cop) ...[
-            const SizedBox(height: 8),
-            TextFormField(
-              key: const Key('rate'),
-              controller: _rate,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: 'Pesos por 1 ${_currency.code}',
-                border: const OutlineInputBorder(),
-                helperText: 'Se sugiere la última tasa que usaste',
-              ),
-              validator: _validateMoney,
-              onChanged: (_) => setState(() {}),
-            ),
-          ],
-          gap,
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _accountId,
-            decoration: InputDecoration(
-              labelText: isTransfer ? 'Desde' : 'Cuenta',
-              border: const OutlineInputBorder(),
-            ),
-            items: accountItems,
-            validator: (id) => id == null ? 'Elige una cuenta' : null,
-            onChanged: (id) => setState(() => _accountId = id),
-          ),
-          gap,
-          if (isTransfer)
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              key: const Key('toAccount'),
-              initialValue: _toAccountId,
-              decoration: const InputDecoration(
-                labelText: 'Hacia',
-                border: OutlineInputBorder(),
-              ),
-              items: accountItems,
-              validator: (id) => id == null
-                  ? 'Elige la cuenta destino'
-                  : id == _accountId
-                  ? 'Debe ser otra cuenta'
-                  : null,
-              onChanged: (id) => setState(() => _toAccountId = id),
-            )
-          else
-            InkWell(
-              key: const Key('category'),
-              borderRadius: BorderRadius.circular(4),
-              onTap: _pickCategory,
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Categoría',
-                  border: OutlineInputBorder(),
-                  suffixIcon: Icon(Icons.chevron_right),
+                gap,
+                if (isTransfer)
+                  LabeledField(
+                    label: 'Hacia',
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      key: const Key('toAccount'),
+                      initialValue: _toAccountId,
+                      icon: const Icon(Icons.expand_more),
+                      style: Theme.of(context).textTheme.bodyLarge,
+                      hint: const Text('Elige la cuenta'),
+                      items: accountItems,
+                      validator: (id) => id == null
+                          ? 'Elige la cuenta destino'
+                          : id == _accountId
+                          ? 'Debe ser otra cuenta'
+                          : null,
+                      onChanged: (id) => setState(() => _toAccountId = id),
+                    ),
+                  )
+                else
+                  LabeledField(
+                    label: 'Categoría',
+                    child: TapField(
+                      key: const Key('category'),
+                      text: _categoryId == null
+                          ? 'Sin categoría'
+                          : _categories.path(_categoryId!),
+                      muted: _categoryId == null,
+                      onTap: _pickCategory,
+                    ),
+                  ),
+                gap,
+                LabeledField(
+                  label: 'Fecha',
+                  child: TapField(
+                    key: const Key('day'),
+                    text: DateFormat("d 'de' MMMM 'de' yyyy").format(_day),
+                    icon: Icons.calendar_today_outlined,
+                    onTap: _pickDay,
+                  ),
                 ),
-                child: Text(
-                  _categoryId == null
-                      ? 'Sin categoría'
-                      : _categories.path(_categoryId!),
-                  overflow: TextOverflow.ellipsis,
+                gap,
+                LabeledField(
+                  label: 'Nota',
+                  child: TextFormField(
+                    key: const Key('note'),
+                    controller: _note,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      hintText: 'Ej. Tanqueada Terpel Calle 80',
+                    ),
+                  ),
                 ),
+              ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: FilledButton(
+                onPressed: _saving ? null : _save,
+                child: const Text('Guardar'),
               ),
             ),
-          gap,
-          OutlinedButton.icon(
-            icon: const Icon(Icons.calendar_today),
-            label: Text(DateFormat("d 'de' MMMM 'de' yyyy").format(_day)),
-            onPressed: _pickDay,
-          ),
-          gap,
-          TextFormField(
-            key: const Key('note'),
-            controller: _note,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              labelText: 'Nota (opcional)',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _saving ? null : _save,
-            child: const Text('Guardar'),
           ),
         ],
       ),

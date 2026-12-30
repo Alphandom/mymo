@@ -44,15 +44,32 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> save(WidgetTester tester) async {
-    await tester.scrollUntilVisible(
-      find.text('Guardar'),
-      100,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.text('Guardar'));
+  Future<void> save(WidgetTester tester, [String label = 'Guardar']) async {
+    await tester.tap(find.text(label));
     await tester.pumpAndSettle();
   }
+
+  Future<void> tab(WidgetTester tester, String name) async {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text(name),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> back(WidgetTester tester) async {
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> scrollTo(WidgetTester tester, Finder finder) =>
+      tester.scrollUntilVisible(
+        finder,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
 
   testWidgets('registra un gasto en COP, lo borra y lo deshace', (
     tester,
@@ -62,11 +79,14 @@ void main() {
 
     await openForm(tester);
     await tester.enterText(find.byKey(const Key('amount')), '25.000');
-    await tester.pump();
-    expect(find.text(r'= $ 25.000 COP'), findsOneWidget);
     await save(tester);
 
-    expect(find.text(r'-$ 25.000'), findsNWidgets(2)); // saldo y movimiento
+    expect(find.text(r'-$ 25.000'), findsOneWidget); // saldo total
+    expect(find.text(r'$ 25.000'), findsWidgets); // gastos del mes
+
+    await tab(tester, 'Movimientos');
+    expect(find.text(r'-$ 25.000'), findsOneWidget);
+    expect(find.textContaining('Hoy · '), findsOneWidget);
 
     await tester.drag(find.byType(Dismissible), const Offset(-400, 0));
     await tester.pumpAndSettle();
@@ -88,9 +108,12 @@ void main() {
     expect(find.text('Valor no válido'), findsOneWidget); // falta la tasa
 
     await tester.enterText(find.byKey(const Key('rate')), '4.000');
+    await tester.pump();
+    expect(find.text(r'= $ 51.960 COP'), findsOneWidget);
     await save(tester);
-    expect(find.text(r'US$ 12,99'), findsOneWidget);
-    expect(find.text(r'-$ 51.960'), findsNWidgets(2));
+    await tab(tester, 'Movimientos');
+    expect(find.text('USD 12,99'), findsOneWidget);
+    expect(find.text(r'-$ 51.960'), findsOneWidget);
 
     await openForm(tester);
     await choose(tester, find.byKey(const Key('currency')), 'USD');
@@ -112,8 +135,12 @@ void main() {
     final to = from == 'Banco' ? 'Efectivo' : 'Banco';
     await choose(tester, find.byKey(const Key('toAccount')), to);
     await save(tester);
-    expect(find.text('$from → $to'), findsOneWidget);
     expect(find.text(r'$ 0'), findsNWidgets(3)); // saldo, ingresos y gastos
+    expect(find.text('Sin gastos este mes'), findsOneWidget);
+
+    await tab(tester, 'Movimientos');
+    expect(find.text('Transferencia entre cuentas'), findsOneWidget);
+    expect(find.text('$from → $to'), findsOneWidget);
   });
 
   testWidgets('cuentas y categorías se pueden crear', (tester) async {
@@ -127,10 +154,10 @@ void main() {
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
     expect(find.text('Tarjeta'), findsOneWidget);
-    expect(find.text(r'-$ 150.000'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, r'-$ 150.000'), findsOneWidget);
+    expect(find.text('3 activas'), findsOneWidget);
 
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
+    await back(tester);
     await tester.tap(find.byIcon(Icons.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Categorías'));
@@ -143,7 +170,7 @@ void main() {
     expect(find.text('Mascotas'), findsOneWidget);
   });
 
-  testWidgets('abre un CDT, ve su vencimiento y registra intereses', (
+  testWidgets('abre un CDT, ve su vencimiento, registra intereses y liquida', (
     tester,
   ) async {
     await start(tester);
@@ -152,46 +179,69 @@ void main() {
     await tester.tap(find.text('Nueva'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byKey(const Key('name')), 'CDT prueba');
     await tester.enterText(find.byKey(const Key('amount')), '1.000.000');
+    await tester.enterText(find.byKey(const Key('name')), 'CDT prueba');
+    await scrollTo(tester, find.byKey(const Key('rate')));
     await tester.enterText(find.byKey(const Key('rate')), '12');
     await tester.pump();
     expect(find.text('= 0,95 % mensual'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('term')),
-      100,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.enterText(find.byKey(const Key('term')), '6');
-    await save(tester);
+
+    // Sin vencimiento no se guarda un CDT.
+    await save(tester, 'Guardar inversión');
+    await scrollTo(tester, find.text('180 días'));
+    expect(find.text('Un CDT necesita vencimiento'), findsOneWidget);
+    await tester.tap(find.text('180 días'));
+    await tester.pumpAndSettle();
+    await save(tester, 'Guardar inversión');
 
     expect(find.text('CDT prueba'), findsOneWidget);
-    expect(find.textContaining('Vence el'), findsOneWidget);
-    expect(find.text(r'$ 1.000.000'), findsNWidgets(2)); // total y fila
+    expect(find.text('Vence el', findRichText: true), findsNothing);
+    expect(find.textContaining('en 180 días'), findsOneWidget);
+    expect(find.text('12 % EA'), findsOneWidget);
+    // Total invertido, capital aportado y la tarjeta.
+    expect(find.text(r'$ 1.000.000'), findsNWidgets(3));
 
     await tester.tap(find.text('CDT prueba'));
     await tester.pumpAndSettle();
-    expect(find.text('Intereses pactados (aprox.)'), findsOneWidget);
-    await tester.tap(find.text('Registrar intereses'));
+    expect(find.text('Renovar'), findsOneWidget);
+    await tester.tap(find.text('Rendimiento'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).last, '50.000');
+    await tester.enterText(find.byKey(const Key('dialogAmount')), '50.000');
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
     expect(find.text(r'$ 1.050.000'), findsOneWidget);
+    expect(find.text(r'+$ 50.000'), findsWidgets);
+    await scrollTo(tester, find.text('Intereses del plazo'));
+    await scrollTo(tester, find.text('Apertura de CDT'));
 
     // En el inicio, el total no cambió por abrir el CDT: solo por el interés.
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
+    await back(tester);
+    await back(tester);
     expect(find.text(r'$ 50.000'), findsWidgets);
     expect(
       find.text(r'Incluye $ 1.050.000 en inversiones y préstamos'),
       findsOneWidget,
     );
+
+    // Liquidarlo devuelve el dinero a la cuenta de origen y lo cierra.
+    await tester.tap(find.byTooltip('Inversiones y préstamos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CDT prueba'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Liquidar'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '1.050.000'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Liquidar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Liquidar'), findsNothing);
+    await scrollTo(tester, find.text('Liquidación'));
+    await back(tester);
+    expect(find.text('Cerradas'), findsOneWidget);
+    await back(tester);
+    expect(find.textContaining('Incluye'), findsNothing);
   });
 
-  testWidgets('crea Transporte › Moto › Gasolina, la usa y ve el total', (
+  testWidgets('crea Vehículos › Moto › Gasolina, la usa y ve el total', (
     tester,
   ) async {
     await start(tester);
@@ -204,11 +254,7 @@ void main() {
       if (under == null) {
         await tester.tap(find.byTooltip('Nueva categoría').first);
       } else {
-        await tester.scrollUntilVisible(
-          find.byTooltip('Opciones de $under').first,
-          100,
-          scrollable: find.byType(Scrollable).first,
-        );
+        await scrollTo(tester, find.byTooltip('Opciones de $under').first);
         await tester.tap(find.byTooltip('Opciones de $under').first);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Agregar subcategoría'));
@@ -219,11 +265,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await create('Transporte');
-    await create('Moto', under: 'Transporte');
+    await create('Vehículos');
+    await create('Moto', under: 'Vehículos');
     await create('Gasolina', under: 'Moto');
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
+    await back(tester);
 
     await openForm(tester);
     await tester.enterText(find.byKey(const Key('amount')), '20.000');
@@ -231,27 +276,42 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('categorySearch')), 'gaso');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Transporte › Moto › Gasolina'));
+    await tester.tap(find.text('Vehículos › Moto › Gasolina'));
     await tester.pumpAndSettle();
-    expect(find.text('Transporte › Moto › Gasolina'), findsOneWidget);
+    expect(find.text('Vehículos › Moto › Gasolina'), findsOneWidget);
     await save(tester);
-    expect(find.text('Transporte › Moto › Gasolina'), findsOneWidget);
 
-    await tester.tap(find.text('Gastos del mes'));
+    // Resumen: la dona y los gastos puntuales.
+    expect(find.text('Distribución de gastos'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    await scrollTo(tester, find.text('Vehículos › Moto › Gasolina'));
+    expect(find.text('Nuevo'), findsOneWidget); // no hubo gasto el mes pasado
+
+    await tester.tap(find.text('Gastos'));
     await tester.pumpAndSettle();
-    for (final name in ['Transporte', 'Moto', 'Gasolina']) {
+    for (final name in ['Vehículos', 'Moto', 'Gasolina']) {
       expect(find.text(name), findsOneWidget);
     }
-    expect(find.text(r'Total $ 20.000'), findsOneWidget);
-    expect(find.text(r'$ 20.000'), findsNWidgets(3)); // los 3 niveles
-
-    // La próxima vez aparece en Recientes.
-    await tester.tap(find.byType(BackButton));
+    // Total del mes y los 3 niveles.
+    expect(find.text(r'$ 20.000'), findsNWidgets(4));
+    await tester.tap(find.text('Ingresos'));
     await tester.pumpAndSettle();
+    expect(find.text('Sin ingresos este mes'), findsOneWidget);
+
+    // La próxima vez aparece en Recientes; también se elige nivel por nivel.
+    await back(tester);
     await openForm(tester);
     await tester.tap(find.byKey(const Key('category')));
     await tester.pumpAndSettle();
     expect(find.text('Recientes'), findsOneWidget);
+    final levels = find.byType(DropdownButtonFormField<String?>);
+    await choose(tester, levels.at(0), 'Vehículos');
+    expect(find.text('Solo Vehículos (sin subcategoría)'), findsOneWidget);
+    await choose(tester, levels.at(1), 'Moto');
+    expect(find.text('Subcategoría de segundo nivel'), findsOneWidget);
+    await tester.tap(find.text('Usar esta categoría'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vehículos › Moto'), findsOneWidget);
   });
 
   testWidgets('borra Repuestos con gastos y los reasigna desde el inicio', (
@@ -290,11 +350,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Categorías'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byTooltip('Opciones de Repuestos').first,
-      100,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await scrollTo(tester, find.byTooltip('Opciones de Repuestos').first);
     await tester.tap(find.byTooltip('Opciones de Repuestos').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Borrar'));
@@ -305,22 +361,25 @@ void main() {
     expect(find.text('Repuestos'), findsNothing);
     expect(find.text('Por asignar'), findsNothing); // no se ofrece
 
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
+    await back(tester);
     expect(find.text('1 movimiento por asignar'), findsOneWidget);
+    await tab(tester, 'Movimientos');
     expect(find.text('Por asignar'), findsOneWidget); // título del gasto
+    await tab(tester, 'Resumen');
 
     await tester.tap(find.text('1 movimiento por asignar'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('llanta'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mantenimiento'));
+    await tester.enterText(find.byKey(const Key('categorySearch')), 'mant');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Moto › Mantenimiento'));
     await tester.pumpAndSettle();
     expect(find.text('No queda nada por asignar'), findsOneWidget);
 
-    await tester.tap(find.byType(BackButton));
-    await tester.pumpAndSettle();
+    await back(tester);
     expect(find.text('1 movimiento por asignar'), findsNothing);
+    await tab(tester, 'Movimientos');
     expect(find.text('Moto › Mantenimiento'), findsOneWidget);
   });
 }

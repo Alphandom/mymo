@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mymo/data/category_tree.dart';
@@ -8,6 +9,9 @@ import 'package:mymo/data/database.dart';
 import 'package:mymo/money.dart';
 
 void main() {
+  // Las pruebas de migración abren bases adicionales a propósito.
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
   late AppDatabase db;
   late String cashId;
 

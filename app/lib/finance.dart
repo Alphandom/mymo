@@ -14,8 +14,11 @@ int monthlyBpFromEa(int eaBp) => (monthlyRate(eaBp) * 10000).round();
 int eaBpFromMonthly(int monthlyBp) =>
     ((pow(1 + monthlyBp / 10000, 12) - 1) * 10000).round();
 
-/// "12,5 %"
-String formatRate(int bp) => '${formatNumber(bp)} %';
+/// "12,5 %", "10,8 %", "12 %"
+String formatRate(int bp) {
+  final text = formatNumber(bp);
+  return '${text.contains(',') && text.endsWith('0') ? text.substring(0, text.length - 1) : text} %';
+}
 
 /// Suma meses sin desbordar: 31 de enero + 1 mes = 28 o 29 de febrero.
 DateTime addMonths(DateTime day, int months) {

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../money.dart';
+import 'theme.dart';
+import 'widgets.dart';
 
 class AccountsPage extends StatefulWidget {
   const AccountsPage({super.key, required this.db});
@@ -20,51 +22,101 @@ class _AccountsPageState extends State<AccountsPage> {
     builder: (_) => _AccountDialog(db: widget.db, account: account),
   );
 
-  Future<void> _delete(Account account) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final deleted = await widget.db.deleteAccount(account.id);
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          deleted
-              ? 'Cuenta borrada'
-              : 'No se puede borrar: "${account.name}" tiene movimientos',
-        ),
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final styles = Theme.of(context).textTheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Cuentas')),
+      floatingActionButton: FloatingActionButton.extended(
+        tooltip: 'Nueva cuenta',
+        onPressed: _edit,
+        icon: const Icon(Icons.add),
+        label: const Text('Nueva'),
+      ),
+      body: StreamBuilder(
+        stream: _balances,
+        builder: (context, snapshot) {
+          final all = snapshot.data ?? const <AccountBalance>[];
+          final accounts = all.where((b) => !b.isInvestment).toList();
+          int sum(Iterable<AccountBalance> list) =>
+              list.fold(0, (total, b) => total + b.balanceCents);
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            children: [
+              SectionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Saldo en cuentas',
+                      style: styles.bodySmall?.copyWith(
+                        color: c.onSurfaceVariant,
+                      ),
+                    ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        formatMoney(sum(accounts)),
+                        style: amountStyle,
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Divider(),
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Saldo total con inversiones',
+                            style: styles.bodySmall?.copyWith(
+                              color: c.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          formatMoney(sum(all)),
+                          style: figureStyle.copyWith(color: c.primary),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              SectionHeader(
+                'Mis cuentas',
+                trailing: accounts.length == 1
+                    ? '1 activa'
+                    : '${accounts.length} activas',
+              ),
+              if (accounts.isNotEmpty)
+                ListCard(
+                  children: [
+                    for (final AccountBalance(:account, :balanceCents)
+                        in accounts)
+                      ListTile(
+                        leading: Icon(
+                          Icons.account_balance_wallet_outlined,
+                          color: c.primary,
+                        ),
+                        title: Text(account.name, style: styles.titleMedium),
+                        trailing: Text(
+                          formatMoney(balanceCents),
+                          style: figureStyle.copyWith(
+                            color: balanceCents < 0 ? c.error : null,
+                          ),
+                        ),
+                        onTap: () => _edit(account),
+                      ),
+                  ],
+                ),
+            ],
+          );
+        },
       ),
     );
   }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Cuentas')),
-    floatingActionButton: FloatingActionButton(
-      tooltip: 'Nueva cuenta',
-      onPressed: _edit,
-      child: const Icon(Icons.add),
-    ),
-    body: StreamBuilder(
-      stream: _balances,
-      builder: (context, snapshot) => ListView(
-        padding: const EdgeInsets.only(bottom: 96),
-        children: [
-          for (final AccountBalance(:account, :balanceCents)
-              in (snapshot.data ?? const <AccountBalance>[]).where(
-                (b) => !b.isInvestment,
-              ))
-            ListTile(
-              title: Text(account.name),
-              subtitle: Text(formatMoney(balanceCents)),
-              onTap: () => _edit(account),
-              trailing: IconButton(
-                tooltip: 'Borrar',
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () => _delete(account),
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
 }
 
 class _AccountDialog extends StatefulWidget {
@@ -97,6 +149,23 @@ class _AccountDialogState extends State<_AccountDialog> {
     final negative = trimmed.startsWith('-');
     final cents = parseCents(negative ? trimmed.substring(1) : trimmed);
     return cents == null || !negative ? cents : -cents;
+  }
+
+  Future<void> _delete() async {
+    final account = widget.account!;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final deleted = await widget.db.deleteAccount(account.id);
+    navigator.pop();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          deleted
+              ? 'Cuenta borrada'
+              : 'No se puede borrar: "${account.name}" tiene movimientos',
+        ),
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -144,6 +213,14 @@ class _AccountDialogState extends State<_AccountDialog> {
       ),
     ),
     actions: [
+      if (widget.account != null)
+        TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
+          ),
+          onPressed: _delete,
+          child: const Text('Borrar'),
+        ),
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
         child: const Text('Cancelar'),
