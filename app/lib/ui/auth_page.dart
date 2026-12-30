@@ -53,8 +53,9 @@ class _AuthPageState extends State<AuthPage> {
             _password.clear();
             _confirm.clear();
             _notice =
-                'Te enviamos un correo a $email. Abre el enlace para '
-                'confirmar la cuenta y luego inicia sesión aquí.';
+                'Te enviamos un correo a $email. Abre el enlace desde '
+                'este celular y mymo se abrirá con tu sesión iniciada. Si lo '
+                'abres en otro equipo, vuelve aquí e inicia sesión.';
           });
         }
       } else {

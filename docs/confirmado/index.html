@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Correo confirmado · mymo</title>
+<style>
+  @font-face { font-family: Alata; src: url(../fonts/Alata-Regular.ttf); }
+  @font-face { font-family: Instrument; src: url(../fonts/InstrumentSans-Regular.ttf); }
+  @font-face { font-family: Instrument; font-weight: 600; src: url(../fonts/InstrumentSans-SemiBold.ttf); }
+  :root {
+    --primary: #004F45; --primary-container: #00695C; --on-primary: #fff;
+    --surface: #F7FAF8; --card: #fff; --on-surface: #181C1B; --muted: #3F4946;
+    --outline: #DCE5E1; --ok: #146C43; --ok-container: #D3F0DF;
+    --error: #93000A; --error-container: #FFDAD6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --primary: #84D5C5; --primary-container: #00695C; --on-primary: #fff;
+      --surface: #0F1413; --card: #1B211F; --on-surface: #DEE4E1; --muted: #BEC9C5;
+      --outline: #2E3735; --ok: #8FD9AE; --ok-container: #0E3B25;
+      --error: #FFDAD6; --error-container: #690005;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    padding: 24px; background: var(--surface); color: var(--on-surface);
+    font: 16px/1.5 Instrument, system-ui, sans-serif;
+  }
+  main { width: 100%; max-width: 420px; }
+  .brand { font: 40px/1 Alata, system-ui, sans-serif; color: var(--primary); margin: 0 0 32px; }
+  .card {
+    background: var(--card); border: 1px solid var(--outline);
+    border-radius: 24px; padding: 28px 24px;
+  }
+  .icon {
+    width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--ok-container); color: var(--ok); margin-bottom: 20px;
+  }
+  .error .icon { background: var(--error-container); color: var(--error); }
+  h1 { font: 24px/1.25 Alata, system-ui, sans-serif; margin: 0 0 8px; }
+  p { margin: 0; color: var(--muted); }
+  .button {
+    display: block; margin-top: 24px; padding: 16px; border-radius: 999px;
+    background: var(--primary-container); color: var(--on-primary);
+    font-weight: 600; text-align: center; text-decoration: none;
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <p class="brand">mymo</p>
+  <div class="card" id="card">
+    <div class="icon" aria-hidden="true">
+      <svg id="icon-ok" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      <svg id="icon-error" hidden width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg>
+    </div>
+    <h1 id="title">Correo confirmado</h1>
+    <p id="text">Tu cuenta ya está activa.</p>
+    <a class="button" id="open" hidden>Abrir mymo</a>
+  </div>
+</main>
+<script>
+  // Supabase llega aquí tras verificar el correo: con ?code=… si todo salió
+  // bien, o con error_description si el enlace venció o ya se usó.
+  const query = new URLSearchParams(location.search);
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const error = query.get('error_code') || hash.get('error_code') ||
+    query.get('error') || hash.get('error');
+  const code = query.get('code');
+  const android = /Android/i.test(navigator.userAgent);
+
+  // El código no debe quedar en el historial ni en la barra.
+  history.replaceState(null, '', location.pathname);
+
+  const $ = (id) => document.getElementById(id);
+  if (error) {
+    $('card').classList.add('error');
+    // En SVG, hidden es un atributo, no una propiedad.
+    $('icon-ok').setAttribute('hidden', '');
+    $('icon-error').removeAttribute('hidden');
+    $('title').textContent = 'El enlace ya no sirve';
+    $('text').textContent = error === 'otp_expired'
+      ? 'Venció o ya se usó. Si ya habías confirmado, entra en mymo con tu correo y contraseña; si no, crea la cuenta de nuevo para recibir otro correo.'
+      : 'No se pudo confirmar el correo. Intenta de nuevo desde mymo.';
+  } else if (android) {
+    $('text').textContent = 'Abriendo mymo…';
+  } else {
+    $('text').textContent = 'Tu cuenta ya está activa. Puedes cerrar esta pestaña y entrar en mymo desde tu celular.';
+  }
+
+  if (android) {
+    // mymo://auth-callback abre la app; con el código, la app entra sola.
+    const params = code && !error ? '?code=' + encodeURIComponent(code) : '';
+    const link = 'intent://auth-callback' + params +
+      '#Intent;scheme=mymo;package=dev.mymo.mymo;launchFlags=0x10000000;end';
+    const button = $('open');
+    button.href = link;
+    button.hidden = false;
+    if (!error) {
+      setTimeout(() => { location.href = link; }, 400);
+      // Si la app se abrió, la página queda atrás: se intenta cerrar.
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          $('text').textContent = 'Listo. Ya puedes cerrar esta pestaña.';
+          window.close();
+        }
+      });
+    }
+  } else if (!error) {
+    window.close();
+  }
+</script>
+</body>
+</html>

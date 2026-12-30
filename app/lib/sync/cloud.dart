@@ -13,6 +13,13 @@ import 'sync_engine.dart';
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 
+/// Página a la que lleva el enlace del correo de confirmación; desde ahí se
+/// abre la app (mymo://auth-callback). Está en docs/confirmado.
+const confirmationUrl = String.fromEnvironment(
+  'CONFIRMATION_URL',
+  defaultValue: 'https://alphandom.github.io/mymo/confirmado/',
+);
+
 /// Si la app se compiló con los datos de Supabase (app/.env).
 bool get cloudConfigured =>
     supabaseUrl.startsWith('https://') &&
@@ -66,8 +73,12 @@ class SupabaseCloud implements Cloud {
   String? get userEmail => client.auth.currentUser?.email;
 
   @override
-  Stream<String?> get userChanges =>
-      client.auth.onAuthStateChange.map((s) => s.session?.user.id).distinct();
+  Stream<String?> get userChanges => client.auth.onAuthStateChange
+      .map((s) => s.session?.user.id)
+      // Un enlace de confirmación viejo o abierto en otro celular falla
+      // al canjearse: se ignora y se entra con la contraseña.
+      .handleError((Object _) {})
+      .distinct();
 
   @override
   Future<void> signIn(String email, String password) => _guard(
@@ -77,7 +88,11 @@ class SupabaseCloud implements Cloud {
   @override
   Future<bool> signUp(String email, String password) async {
     final response = await _guard(
-      () => client.auth.signUp(email: email, password: password),
+      () => client.auth.signUp(
+        email: email,
+        password: password,
+        emailRedirectTo: confirmationUrl,
+      ),
     );
     return response.session == null;
   }

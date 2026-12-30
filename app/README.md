@@ -34,6 +34,9 @@ desinstalarla, y desinstalar borra los datos.
 - La primera vez en un celular sin movimientos, las cuentas y categorías
   iniciales se descartan si la cuenta ya tiene datos, para no duplicarlas.
 - Cerrar sesión sube lo pendiente y borra los datos del celular.
+- El enlace del correo de confirmación lleva a `docs/confirmado` (GitHub
+  Pages), que abre la app con `mymo://auth-callback` y entra sola. En
+  Supabase, `site_url` y las redirecciones permitidas apuntan a esa página.
 - El esquema del servidor está en `../supabase/migrations`.
 
 ## Reglas de los datos
